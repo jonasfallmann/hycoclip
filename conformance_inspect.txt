@@ -1,0 +1,2541 @@
+python 3.14.10  torch 2.14.1  timm 1.0.31  TIMM_USE_NAFLEXVIT=None
+TF32 state after importing hycoclip/timm (4.3): {'cuda.matmul.allow_tf32': False, 'cuda.matmul.fp32_precision': 'none', 'cudnn.allow_tf32': True, 'cudnn.conv.fp32_precision': 'tf32', 'float32_matmul_precision': 'highest'}
+
+====================================================================================================
+configs/train_clip_vit_s.py
+====================================================================================================
+
+---- resolved config (model, optim, train)
+model:
+  _target_: hycoclip.models.CLIPBaseline
+  visual:
+    _target_: hycoclip.encoders.image_encoders.build_timm_vit
+    arch: vit_small_mocov3_patch16_224
+    global_pool: token
+    use_sincos2d_pos: true
+  textual:
+    _target_: hycoclip.encoders.text_encoders.TransformerTextEncoder
+    arch: L12_W512
+    vocab_size: 49408
+    context_length: 77
+  embed_dim: 512
+optim:
+  optimizer:
+    _target_: torch.optim.adamw.AdamW
+    params:
+      _target_: hycoclip.optim.set_weight_decay_per_param
+      weight_decay: 0.2
+      gain_bias_decay: 0.0
+      exclude_params:
+      - logit_scale
+    lr: 0.0005
+    betas:
+    - 0.9
+    - 0.98
+    weight_decay: 0.2
+  lr_scheduler:
+    _target_: hycoclip.optim.LinearWarmupCosineDecayLR
+    total_steps: 500000
+    warmup_steps: 4000
+train:
+  seed: 0
+  amp: true
+  amp_dtype: bfloat16
+  total_batch_size: 768
+  num_iterations: 500000
+  cudnn_benchmark: true
+  cudnn_deterministic: false
+  num_workers: 4
+  ddp:
+    broadcast_buffers: false
+    static_graph: true
+  ddp_fp16_compression: true
+
+
+---- model class and pixel normalisation buffers (1.3)
+class CLIPBaseline
+pixel_mean [0.48500001430511475, 0.4560000002384186, 0.4059999883174896]  pixel_std [0.2290000021457672, 0.2240000069141388, 0.22499999403953552]
+
+---- image encoder (2.1)
+type timm.models.vision_transformer.VisionTransformer  embed_dim 384  depth 12  heads 12  patch (16, 16)  global_pool 'token'  cls_token True  reg_tokens 0  num_classes 0  head Identity
+pos_embed shape (1, 197, 384) requires_grad False  cls row all zero True
+norm layers [('torch.nn.modules.normalization.LayerNorm', 1e-05)]
+dropout modules [('attn_drop', 0.0), ('drop1', 0.0), ('drop2', 0.0), ('head_drop', 0.0), ('pos_drop', 0.0), ('proj_drop', 0.0)]  drop_path modules ['Identity']  ls1 Identity  qkv bias True  act GELU
+pretrained_cfg 'vit_small_patch16_224'
+
+---- text encoder (2.2)
+layers 12  width 512  heads 8  mlp 2048  gelu approximate 'none'  attn dropout 0.0  context 77  vocab 49408  posit_embed learnable True
+ln eps [1e-05]  ln_final LayerNorm  causal mask = strict upper triangle: True
+
+---- projections (2.3)
+visual_proj (512, 384) bias None  textual_proj (512, 512) bias None
+
+---- init statistics (2.6)
+  textual.token_embed.weight                    mean +0.00000 std 0.02000  (target std 0.02000)
+  textual.posit_embed                           mean +0.00004 std 0.01007  (target std 0.01000)
+  textual.resblocks.0.attn.in_proj_weight       mean -0.00003 std 0.04422  (target std 0.04419)
+  textual.resblocks.0.attn.out_proj.weight      mean +0.00000 std 0.00902  (target std 0.00902)
+  textual.resblocks.0.mlp.c_fc.weight           mean -0.00002 std 0.03126  (target std 0.03125)
+  textual.resblocks.0.mlp.c_proj.weight         mean +0.00000 std 0.00902  (target std 0.00902)
+  textual.resblocks.0.attn.in_proj_bias         mean +0.00000 std 0.00000  (target std 0.00000)
+  textual.resblocks.0.mlp.c_fc.bias             mean -0.00025 std 0.02582
+  visual_proj.weight                            mean +0.00009 std 0.05088  (target std 0.05103)
+  textual_proj.weight                           mean -0.00008 std 0.04422  (target std 0.04419)
+  visual.cls_token                              mean -0.00000 std 0.00000  (target std 0.00000)
+  visual.patch_embed.proj.weight                mean +0.00001 std 0.02084
+  visual.blocks.0.attn.qkv.weight               mean -0.00002 std 0.01998  (target std 0.02000)
+  visual.blocks.0.attn.qkv.bias                 mean +0.00000 std 0.00000  (target std 0.00000)
+  visual.blocks.0.mlp.fc1.weight                mean +0.00001 std 0.01998  (target std 0.02000)
+  visual.blocks.0.norm1.weight                  mean +1.00000 std 0.00000
+
+---- learnable scalars (2.5): raw value -> value used by forward
+  logit_scale     raw +2.659260  exp 14.285714  requires_grad True
+  logit_scale clamp max 4.6052 -> 100.0030; alphas clamp max 0 -> 1.0 (MERU family)
+
+---- optimizer and parameter groups (3.1-3.4)
+AdamW  defaults lr 0.0005 betas (0.9, 0.98) eps 1e-08 wd 0.2 amsgrad False
+  group 0: weight_decay 0.2  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  102 params, 85,072,768 elements
+      visual.cls_token
+      visual.patch_embed.proj.weight
+      visual.blocks.0.attn.qkv.weight
+      visual.blocks.0.attn.proj.weight
+      visual.blocks.0.mlp.fc1.weight
+      visual.blocks.0.mlp.fc2.weight
+      visual.blocks.1.attn.qkv.weight
+      visual.blocks.1.attn.proj.weight
+      visual.blocks.1.mlp.fc1.weight
+      visual.blocks.1.mlp.fc2.weight
+      visual.blocks.2.attn.qkv.weight
+      visual.blocks.2.attn.proj.weight
+      visual.blocks.2.mlp.fc1.weight
+      visual.blocks.2.mlp.fc2.weight
+      visual.blocks.3.attn.qkv.weight
+      visual.blocks.3.attn.proj.weight
+      visual.blocks.3.mlp.fc1.weight
+      visual.blocks.3.mlp.fc2.weight
+      visual.blocks.4.attn.qkv.weight
+      visual.blocks.4.attn.proj.weight
+      visual.blocks.4.mlp.fc1.weight
+      visual.blocks.4.mlp.fc2.weight
+      visual.blocks.5.attn.qkv.weight
+      visual.blocks.5.attn.proj.weight
+      visual.blocks.5.mlp.fc1.weight
+      visual.blocks.5.mlp.fc2.weight
+      visual.blocks.6.attn.qkv.weight
+      visual.blocks.6.attn.proj.weight
+      visual.blocks.6.mlp.fc1.weight
+      visual.blocks.6.mlp.fc2.weight
+      visual.blocks.7.attn.qkv.weight
+      visual.blocks.7.attn.proj.weight
+      visual.blocks.7.mlp.fc1.weight
+      visual.blocks.7.mlp.fc2.weight
+      visual.blocks.8.attn.qkv.weight
+      visual.blocks.8.attn.proj.weight
+      visual.blocks.8.mlp.fc1.weight
+      visual.blocks.8.mlp.fc2.weight
+      visual.blocks.9.attn.qkv.weight
+      visual.blocks.9.attn.proj.weight
+      visual.blocks.9.mlp.fc1.weight
+      visual.blocks.9.mlp.fc2.weight
+      visual.blocks.10.attn.qkv.weight
+      visual.blocks.10.attn.proj.weight
+      visual.blocks.10.mlp.fc1.weight
+      visual.blocks.10.mlp.fc2.weight
+      visual.blocks.11.attn.qkv.weight
+      visual.blocks.11.attn.proj.weight
+      visual.blocks.11.mlp.fc1.weight
+      visual.blocks.11.mlp.fc2.weight
+      textual.posit_embed
+      textual.token_embed.weight
+      textual.resblocks.0.attn.in_proj_weight
+      textual.resblocks.0.attn.out_proj.weight
+      textual.resblocks.0.mlp.c_fc.weight
+      textual.resblocks.0.mlp.c_proj.weight
+      textual.resblocks.1.attn.in_proj_weight
+      textual.resblocks.1.attn.out_proj.weight
+      textual.resblocks.1.mlp.c_fc.weight
+      textual.resblocks.1.mlp.c_proj.weight
+      textual.resblocks.2.attn.in_proj_weight
+      textual.resblocks.2.attn.out_proj.weight
+      textual.resblocks.2.mlp.c_fc.weight
+      textual.resblocks.2.mlp.c_proj.weight
+      textual.resblocks.3.attn.in_proj_weight
+      textual.resblocks.3.attn.out_proj.weight
+      textual.resblocks.3.mlp.c_fc.weight
+      textual.resblocks.3.mlp.c_proj.weight
+      textual.resblocks.4.attn.in_proj_weight
+      textual.resblocks.4.attn.out_proj.weight
+      textual.resblocks.4.mlp.c_fc.weight
+      textual.resblocks.4.mlp.c_proj.weight
+      textual.resblocks.5.attn.in_proj_weight
+      textual.resblocks.5.attn.out_proj.weight
+      textual.resblocks.5.mlp.c_fc.weight
+      textual.resblocks.5.mlp.c_proj.weight
+      textual.resblocks.6.attn.in_proj_weight
+      textual.resblocks.6.attn.out_proj.weight
+      textual.resblocks.6.mlp.c_fc.weight
+      textual.resblocks.6.mlp.c_proj.weight
+      textual.resblocks.7.attn.in_proj_weight
+      textual.resblocks.7.attn.out_proj.weight
+      textual.resblocks.7.mlp.c_fc.weight
+      textual.resblocks.7.mlp.c_proj.weight
+      textual.resblocks.8.attn.in_proj_weight
+      textual.resblocks.8.attn.out_proj.weight
+      textual.resblocks.8.mlp.c_fc.weight
+      textual.resblocks.8.mlp.c_proj.weight
+      textual.resblocks.9.attn.in_proj_weight
+      textual.resblocks.9.attn.out_proj.weight
+      textual.resblocks.9.mlp.c_fc.weight
+      textual.resblocks.9.mlp.c_proj.weight
+      textual.resblocks.10.attn.in_proj_weight
+      textual.resblocks.10.attn.out_proj.weight
+      textual.resblocks.10.mlp.c_fc.weight
+      textual.resblocks.10.mlp.c_proj.weight
+      textual.resblocks.11.attn.in_proj_weight
+      textual.resblocks.11.attn.out_proj.weight
+      textual.resblocks.11.mlp.c_fc.weight
+      textual.resblocks.11.mlp.c_proj.weight
+      visual_proj.weight
+      textual_proj.weight
+  group 1: weight_decay 0.2  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  197 params, 141,952 elements
+      visual.patch_embed.proj.bias
+      visual.blocks.0.norm1.weight
+      visual.blocks.0.norm1.bias
+      visual.blocks.0.attn.qkv.bias
+      visual.blocks.0.attn.proj.bias
+      visual.blocks.0.norm2.weight
+      visual.blocks.0.norm2.bias
+      visual.blocks.0.mlp.fc1.bias
+      visual.blocks.0.mlp.fc2.bias
+      visual.blocks.1.norm1.weight
+      visual.blocks.1.norm1.bias
+      visual.blocks.1.attn.qkv.bias
+      visual.blocks.1.attn.proj.bias
+      visual.blocks.1.norm2.weight
+      visual.blocks.1.norm2.bias
+      visual.blocks.1.mlp.fc1.bias
+      visual.blocks.1.mlp.fc2.bias
+      visual.blocks.2.norm1.weight
+      visual.blocks.2.norm1.bias
+      visual.blocks.2.attn.qkv.bias
+      visual.blocks.2.attn.proj.bias
+      visual.blocks.2.norm2.weight
+      visual.blocks.2.norm2.bias
+      visual.blocks.2.mlp.fc1.bias
+      visual.blocks.2.mlp.fc2.bias
+      visual.blocks.3.norm1.weight
+      visual.blocks.3.norm1.bias
+      visual.blocks.3.attn.qkv.bias
+      visual.blocks.3.attn.proj.bias
+      visual.blocks.3.norm2.weight
+      visual.blocks.3.norm2.bias
+      visual.blocks.3.mlp.fc1.bias
+      visual.blocks.3.mlp.fc2.bias
+      visual.blocks.4.norm1.weight
+      visual.blocks.4.norm1.bias
+      visual.blocks.4.attn.qkv.bias
+      visual.blocks.4.attn.proj.bias
+      visual.blocks.4.norm2.weight
+      visual.blocks.4.norm2.bias
+      visual.blocks.4.mlp.fc1.bias
+      visual.blocks.4.mlp.fc2.bias
+      visual.blocks.5.norm1.weight
+      visual.blocks.5.norm1.bias
+      visual.blocks.5.attn.qkv.bias
+      visual.blocks.5.attn.proj.bias
+      visual.blocks.5.norm2.weight
+      visual.blocks.5.norm2.bias
+      visual.blocks.5.mlp.fc1.bias
+      visual.blocks.5.mlp.fc2.bias
+      visual.blocks.6.norm1.weight
+      visual.blocks.6.norm1.bias
+      visual.blocks.6.attn.qkv.bias
+      visual.blocks.6.attn.proj.bias
+      visual.blocks.6.norm2.weight
+      visual.blocks.6.norm2.bias
+      visual.blocks.6.mlp.fc1.bias
+      visual.blocks.6.mlp.fc2.bias
+      visual.blocks.7.norm1.weight
+      visual.blocks.7.norm1.bias
+      visual.blocks.7.attn.qkv.bias
+      visual.blocks.7.attn.proj.bias
+      visual.blocks.7.norm2.weight
+      visual.blocks.7.norm2.bias
+      visual.blocks.7.mlp.fc1.bias
+      visual.blocks.7.mlp.fc2.bias
+      visual.blocks.8.norm1.weight
+      visual.blocks.8.norm1.bias
+      visual.blocks.8.attn.qkv.bias
+      visual.blocks.8.attn.proj.bias
+      visual.blocks.8.norm2.weight
+      visual.blocks.8.norm2.bias
+      visual.blocks.8.mlp.fc1.bias
+      visual.blocks.8.mlp.fc2.bias
+      visual.blocks.9.norm1.weight
+      visual.blocks.9.norm1.bias
+      visual.blocks.9.attn.qkv.bias
+      visual.blocks.9.attn.proj.bias
+      visual.blocks.9.norm2.weight
+      visual.blocks.9.norm2.bias
+      visual.blocks.9.mlp.fc1.bias
+      visual.blocks.9.mlp.fc2.bias
+      visual.blocks.10.norm1.weight
+      visual.blocks.10.norm1.bias
+      visual.blocks.10.attn.qkv.bias
+      visual.blocks.10.attn.proj.bias
+      visual.blocks.10.norm2.weight
+      visual.blocks.10.norm2.bias
+      visual.blocks.10.mlp.fc1.bias
+      visual.blocks.10.mlp.fc2.bias
+      visual.blocks.11.norm1.weight
+      visual.blocks.11.norm1.bias
+      visual.blocks.11.attn.qkv.bias
+      visual.blocks.11.attn.proj.bias
+      visual.blocks.11.norm2.weight
+      visual.blocks.11.norm2.bias
+      visual.blocks.11.mlp.fc1.bias
+      visual.blocks.11.mlp.fc2.bias
+      visual.norm.weight
+      visual.norm.bias
+      textual.resblocks.0.attn.in_proj_bias
+      textual.resblocks.0.attn.out_proj.bias
+      textual.resblocks.0.ln_1.weight
+      textual.resblocks.0.ln_1.bias
+      textual.resblocks.0.mlp.c_fc.bias
+      textual.resblocks.0.mlp.c_proj.bias
+      textual.resblocks.0.ln_2.weight
+      textual.resblocks.0.ln_2.bias
+      textual.resblocks.1.attn.in_proj_bias
+      textual.resblocks.1.attn.out_proj.bias
+      textual.resblocks.1.ln_1.weight
+      textual.resblocks.1.ln_1.bias
+      textual.resblocks.1.mlp.c_fc.bias
+      textual.resblocks.1.mlp.c_proj.bias
+      textual.resblocks.1.ln_2.weight
+      textual.resblocks.1.ln_2.bias
+      textual.resblocks.2.attn.in_proj_bias
+      textual.resblocks.2.attn.out_proj.bias
+      textual.resblocks.2.ln_1.weight
+      textual.resblocks.2.ln_1.bias
+      textual.resblocks.2.mlp.c_fc.bias
+      textual.resblocks.2.mlp.c_proj.bias
+      textual.resblocks.2.ln_2.weight
+      textual.resblocks.2.ln_2.bias
+      textual.resblocks.3.attn.in_proj_bias
+      textual.resblocks.3.attn.out_proj.bias
+      textual.resblocks.3.ln_1.weight
+      textual.resblocks.3.ln_1.bias
+      textual.resblocks.3.mlp.c_fc.bias
+      textual.resblocks.3.mlp.c_proj.bias
+      textual.resblocks.3.ln_2.weight
+      textual.resblocks.3.ln_2.bias
+      textual.resblocks.4.attn.in_proj_bias
+      textual.resblocks.4.attn.out_proj.bias
+      textual.resblocks.4.ln_1.weight
+      textual.resblocks.4.ln_1.bias
+      textual.resblocks.4.mlp.c_fc.bias
+      textual.resblocks.4.mlp.c_proj.bias
+      textual.resblocks.4.ln_2.weight
+      textual.resblocks.4.ln_2.bias
+      textual.resblocks.5.attn.in_proj_bias
+      textual.resblocks.5.attn.out_proj.bias
+      textual.resblocks.5.ln_1.weight
+      textual.resblocks.5.ln_1.bias
+      textual.resblocks.5.mlp.c_fc.bias
+      textual.resblocks.5.mlp.c_proj.bias
+      textual.resblocks.5.ln_2.weight
+      textual.resblocks.5.ln_2.bias
+      textual.resblocks.6.attn.in_proj_bias
+      textual.resblocks.6.attn.out_proj.bias
+      textual.resblocks.6.ln_1.weight
+      textual.resblocks.6.ln_1.bias
+      textual.resblocks.6.mlp.c_fc.bias
+      textual.resblocks.6.mlp.c_proj.bias
+      textual.resblocks.6.ln_2.weight
+      textual.resblocks.6.ln_2.bias
+      textual.resblocks.7.attn.in_proj_bias
+      textual.resblocks.7.attn.out_proj.bias
+      textual.resblocks.7.ln_1.weight
+      textual.resblocks.7.ln_1.bias
+      textual.resblocks.7.mlp.c_fc.bias
+      textual.resblocks.7.mlp.c_proj.bias
+      textual.resblocks.7.ln_2.weight
+      textual.resblocks.7.ln_2.bias
+      textual.resblocks.8.attn.in_proj_bias
+      textual.resblocks.8.attn.out_proj.bias
+      textual.resblocks.8.ln_1.weight
+      textual.resblocks.8.ln_1.bias
+      textual.resblocks.8.mlp.c_fc.bias
+      textual.resblocks.8.mlp.c_proj.bias
+      textual.resblocks.8.ln_2.weight
+      textual.resblocks.8.ln_2.bias
+      textual.resblocks.9.attn.in_proj_bias
+      textual.resblocks.9.attn.out_proj.bias
+      textual.resblocks.9.ln_1.weight
+      textual.resblocks.9.ln_1.bias
+      textual.resblocks.9.mlp.c_fc.bias
+      textual.resblocks.9.mlp.c_proj.bias
+      textual.resblocks.9.ln_2.weight
+      textual.resblocks.9.ln_2.bias
+      textual.resblocks.10.attn.in_proj_bias
+      textual.resblocks.10.attn.out_proj.bias
+      textual.resblocks.10.ln_1.weight
+      textual.resblocks.10.ln_1.bias
+      textual.resblocks.10.mlp.c_fc.bias
+      textual.resblocks.10.mlp.c_proj.bias
+      textual.resblocks.10.ln_2.weight
+      textual.resblocks.10.ln_2.bias
+      textual.resblocks.11.attn.in_proj_bias
+      textual.resblocks.11.attn.out_proj.bias
+      textual.resblocks.11.ln_1.weight
+      textual.resblocks.11.ln_1.bias
+      textual.resblocks.11.mlp.c_fc.bias
+      textual.resblocks.11.mlp.c_proj.bias
+      textual.resblocks.11.ln_2.weight
+      textual.resblocks.11.ln_2.bias
+      textual.ln_final.weight
+      textual.ln_final.bias
+  group 2: weight_decay 0.0  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  1 params, 1 elements
+      logit_scale
+  every trainable param in exactly one group: True; not trained (requires_grad=False): ['visual.pos_embed']
+
+---- LR at optimizer.step() k (3.5); scheduler stepped once per iteration as in train.py:189
+LinearWarmupCosineDecayLR total_steps 500000 warmup_steps 4000
+  step      1: lr 0  (distinct across groups: 1)
+  step      2: lr 1.25e-07  (distinct across groups: 1)
+  step   4000: lr 0.000499875  (distinct across groups: 1)
+  step   4001: lr 0.0005  (distinct across groups: 1)
+  step 250000: lr 0.000253168  (distinct across groups: 1)
+  step 500000: lr 5.01472e-15  (distinct across groups: 1)
+
+====================================================================================================
+configs/train_clip_vit_b.py
+====================================================================================================
+
+---- resolved config (model, optim, train)
+model:
+  _target_: hycoclip.models.CLIPBaseline
+  visual:
+    _target_: hycoclip.encoders.image_encoders.build_timm_vit
+    arch: vit_base_patch16_224
+    global_pool: token
+    use_sincos2d_pos: true
+  textual:
+    _target_: hycoclip.encoders.text_encoders.TransformerTextEncoder
+    arch: L12_W512
+    vocab_size: 49408
+    context_length: 77
+  embed_dim: 512
+optim:
+  optimizer:
+    _target_: torch.optim.adamw.AdamW
+    params:
+      _target_: hycoclip.optim.set_weight_decay_per_param
+      weight_decay: 0.2
+      gain_bias_decay: 0.0
+      exclude_params:
+      - logit_scale
+    lr: 0.0005
+    betas:
+    - 0.9
+    - 0.98
+    weight_decay: 0.2
+  lr_scheduler:
+    _target_: hycoclip.optim.LinearWarmupCosineDecayLR
+    total_steps: 500000
+    warmup_steps: 4000
+train:
+  seed: 0
+  amp: true
+  amp_dtype: bfloat16
+  total_batch_size: 768
+  num_iterations: 500000
+  cudnn_benchmark: true
+  cudnn_deterministic: false
+  num_workers: 4
+  ddp:
+    broadcast_buffers: false
+    static_graph: true
+  ddp_fp16_compression: true
+
+
+---- model class and pixel normalisation buffers (1.3)
+class CLIPBaseline
+pixel_mean [0.48500001430511475, 0.4560000002384186, 0.4059999883174896]  pixel_std [0.2290000021457672, 0.2240000069141388, 0.22499999403953552]
+
+---- image encoder (2.1)
+type timm.models.vision_transformer.VisionTransformer  embed_dim 768  depth 12  heads 12  patch (16, 16)  global_pool 'token'  cls_token True  reg_tokens 0  num_classes 0  head Identity
+pos_embed shape (1, 197, 768) requires_grad False  cls row all zero True
+norm layers [('torch.nn.modules.normalization.LayerNorm', 1e-05)]
+dropout modules [('attn_drop', 0.0), ('drop1', 0.0), ('drop2', 0.0), ('head_drop', 0.0), ('pos_drop', 0.0), ('proj_drop', 0.0)]  drop_path modules ['Identity']  ls1 Identity  qkv bias True  act GELU
+pretrained_cfg 'vit_base_patch16_224'
+
+---- text encoder (2.2)
+layers 12  width 512  heads 8  mlp 2048  gelu approximate 'none'  attn dropout 0.0  context 77  vocab 49408  posit_embed learnable True
+ln eps [1e-05]  ln_final LayerNorm  causal mask = strict upper triangle: True
+
+---- projections (2.3)
+visual_proj (512, 768) bias None  textual_proj (512, 512) bias None
+
+---- init statistics (2.6)
+  textual.token_embed.weight                    mean -0.00000 std 0.02000  (target std 0.02000)
+  textual.posit_embed                           mean -0.00002 std 0.01008  (target std 0.01000)
+  textual.resblocks.0.attn.in_proj_weight       mean -0.00003 std 0.04415  (target std 0.04419)
+  textual.resblocks.0.attn.out_proj.weight      mean -0.00003 std 0.00902  (target std 0.00902)
+  textual.resblocks.0.mlp.c_fc.weight           mean +0.00002 std 0.03124  (target std 0.03125)
+  textual.resblocks.0.mlp.c_proj.weight         mean -0.00002 std 0.00903  (target std 0.00902)
+  textual.resblocks.0.attn.in_proj_bias         mean +0.00000 std 0.00000  (target std 0.00000)
+  textual.resblocks.0.mlp.c_fc.bias             mean +0.00029 std 0.02532
+  visual_proj.weight                            mean -0.00001 std 0.03611  (target std 0.03608)
+  textual_proj.weight                           mean -0.00005 std 0.04425  (target std 0.04419)
+  visual.cls_token                              mean -0.00000 std 0.00000  (target std 0.00000)
+  visual.patch_embed.proj.weight                mean +0.00003 std 0.02083
+  visual.blocks.0.attn.qkv.weight               mean +0.00001 std 0.01999  (target std 0.02000)
+  visual.blocks.0.attn.qkv.bias                 mean +0.00000 std 0.00000  (target std 0.00000)
+  visual.blocks.0.mlp.fc1.weight                mean -0.00001 std 0.02000  (target std 0.02000)
+  visual.blocks.0.norm1.weight                  mean +1.00000 std 0.00000
+
+---- learnable scalars (2.5): raw value -> value used by forward
+  logit_scale     raw +2.659260  exp 14.285714  requires_grad True
+  logit_scale clamp max 4.6052 -> 100.0030; alphas clamp max 0 -> 1.0 (MERU family)
+
+---- optimizer and parameter groups (3.1-3.4)
+AdamW  defaults lr 0.0005 betas (0.9, 0.98) eps 1e-08 wd 0.2 amsgrad False
+  group 0: weight_decay 0.2  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  102 params, 149,265,664 elements
+      visual.cls_token
+      visual.patch_embed.proj.weight
+      visual.blocks.0.attn.qkv.weight
+      visual.blocks.0.attn.proj.weight
+      visual.blocks.0.mlp.fc1.weight
+      visual.blocks.0.mlp.fc2.weight
+      visual.blocks.1.attn.qkv.weight
+      visual.blocks.1.attn.proj.weight
+      visual.blocks.1.mlp.fc1.weight
+      visual.blocks.1.mlp.fc2.weight
+      visual.blocks.2.attn.qkv.weight
+      visual.blocks.2.attn.proj.weight
+      visual.blocks.2.mlp.fc1.weight
+      visual.blocks.2.mlp.fc2.weight
+      visual.blocks.3.attn.qkv.weight
+      visual.blocks.3.attn.proj.weight
+      visual.blocks.3.mlp.fc1.weight
+      visual.blocks.3.mlp.fc2.weight
+      visual.blocks.4.attn.qkv.weight
+      visual.blocks.4.attn.proj.weight
+      visual.blocks.4.mlp.fc1.weight
+      visual.blocks.4.mlp.fc2.weight
+      visual.blocks.5.attn.qkv.weight
+      visual.blocks.5.attn.proj.weight
+      visual.blocks.5.mlp.fc1.weight
+      visual.blocks.5.mlp.fc2.weight
+      visual.blocks.6.attn.qkv.weight
+      visual.blocks.6.attn.proj.weight
+      visual.blocks.6.mlp.fc1.weight
+      visual.blocks.6.mlp.fc2.weight
+      visual.blocks.7.attn.qkv.weight
+      visual.blocks.7.attn.proj.weight
+      visual.blocks.7.mlp.fc1.weight
+      visual.blocks.7.mlp.fc2.weight
+      visual.blocks.8.attn.qkv.weight
+      visual.blocks.8.attn.proj.weight
+      visual.blocks.8.mlp.fc1.weight
+      visual.blocks.8.mlp.fc2.weight
+      visual.blocks.9.attn.qkv.weight
+      visual.blocks.9.attn.proj.weight
+      visual.blocks.9.mlp.fc1.weight
+      visual.blocks.9.mlp.fc2.weight
+      visual.blocks.10.attn.qkv.weight
+      visual.blocks.10.attn.proj.weight
+      visual.blocks.10.mlp.fc1.weight
+      visual.blocks.10.mlp.fc2.weight
+      visual.blocks.11.attn.qkv.weight
+      visual.blocks.11.attn.proj.weight
+      visual.blocks.11.mlp.fc1.weight
+      visual.blocks.11.mlp.fc2.weight
+      textual.posit_embed
+      textual.token_embed.weight
+      textual.resblocks.0.attn.in_proj_weight
+      textual.resblocks.0.attn.out_proj.weight
+      textual.resblocks.0.mlp.c_fc.weight
+      textual.resblocks.0.mlp.c_proj.weight
+      textual.resblocks.1.attn.in_proj_weight
+      textual.resblocks.1.attn.out_proj.weight
+      textual.resblocks.1.mlp.c_fc.weight
+      textual.resblocks.1.mlp.c_proj.weight
+      textual.resblocks.2.attn.in_proj_weight
+      textual.resblocks.2.attn.out_proj.weight
+      textual.resblocks.2.mlp.c_fc.weight
+      textual.resblocks.2.mlp.c_proj.weight
+      textual.resblocks.3.attn.in_proj_weight
+      textual.resblocks.3.attn.out_proj.weight
+      textual.resblocks.3.mlp.c_fc.weight
+      textual.resblocks.3.mlp.c_proj.weight
+      textual.resblocks.4.attn.in_proj_weight
+      textual.resblocks.4.attn.out_proj.weight
+      textual.resblocks.4.mlp.c_fc.weight
+      textual.resblocks.4.mlp.c_proj.weight
+      textual.resblocks.5.attn.in_proj_weight
+      textual.resblocks.5.attn.out_proj.weight
+      textual.resblocks.5.mlp.c_fc.weight
+      textual.resblocks.5.mlp.c_proj.weight
+      textual.resblocks.6.attn.in_proj_weight
+      textual.resblocks.6.attn.out_proj.weight
+      textual.resblocks.6.mlp.c_fc.weight
+      textual.resblocks.6.mlp.c_proj.weight
+      textual.resblocks.7.attn.in_proj_weight
+      textual.resblocks.7.attn.out_proj.weight
+      textual.resblocks.7.mlp.c_fc.weight
+      textual.resblocks.7.mlp.c_proj.weight
+      textual.resblocks.8.attn.in_proj_weight
+      textual.resblocks.8.attn.out_proj.weight
+      textual.resblocks.8.mlp.c_fc.weight
+      textual.resblocks.8.mlp.c_proj.weight
+      textual.resblocks.9.attn.in_proj_weight
+      textual.resblocks.9.attn.out_proj.weight
+      textual.resblocks.9.mlp.c_fc.weight
+      textual.resblocks.9.mlp.c_proj.weight
+      textual.resblocks.10.attn.in_proj_weight
+      textual.resblocks.10.attn.out_proj.weight
+      textual.resblocks.10.mlp.c_fc.weight
+      textual.resblocks.10.mlp.c_proj.weight
+      textual.resblocks.11.attn.in_proj_weight
+      textual.resblocks.11.attn.out_proj.weight
+      textual.resblocks.11.mlp.c_fc.weight
+      textual.resblocks.11.mlp.c_proj.weight
+      visual_proj.weight
+      textual_proj.weight
+  group 1: weight_decay 0.2  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  197 params, 203,008 elements
+      visual.patch_embed.proj.bias
+      visual.blocks.0.norm1.weight
+      visual.blocks.0.norm1.bias
+      visual.blocks.0.attn.qkv.bias
+      visual.blocks.0.attn.proj.bias
+      visual.blocks.0.norm2.weight
+      visual.blocks.0.norm2.bias
+      visual.blocks.0.mlp.fc1.bias
+      visual.blocks.0.mlp.fc2.bias
+      visual.blocks.1.norm1.weight
+      visual.blocks.1.norm1.bias
+      visual.blocks.1.attn.qkv.bias
+      visual.blocks.1.attn.proj.bias
+      visual.blocks.1.norm2.weight
+      visual.blocks.1.norm2.bias
+      visual.blocks.1.mlp.fc1.bias
+      visual.blocks.1.mlp.fc2.bias
+      visual.blocks.2.norm1.weight
+      visual.blocks.2.norm1.bias
+      visual.blocks.2.attn.qkv.bias
+      visual.blocks.2.attn.proj.bias
+      visual.blocks.2.norm2.weight
+      visual.blocks.2.norm2.bias
+      visual.blocks.2.mlp.fc1.bias
+      visual.blocks.2.mlp.fc2.bias
+      visual.blocks.3.norm1.weight
+      visual.blocks.3.norm1.bias
+      visual.blocks.3.attn.qkv.bias
+      visual.blocks.3.attn.proj.bias
+      visual.blocks.3.norm2.weight
+      visual.blocks.3.norm2.bias
+      visual.blocks.3.mlp.fc1.bias
+      visual.blocks.3.mlp.fc2.bias
+      visual.blocks.4.norm1.weight
+      visual.blocks.4.norm1.bias
+      visual.blocks.4.attn.qkv.bias
+      visual.blocks.4.attn.proj.bias
+      visual.blocks.4.norm2.weight
+      visual.blocks.4.norm2.bias
+      visual.blocks.4.mlp.fc1.bias
+      visual.blocks.4.mlp.fc2.bias
+      visual.blocks.5.norm1.weight
+      visual.blocks.5.norm1.bias
+      visual.blocks.5.attn.qkv.bias
+      visual.blocks.5.attn.proj.bias
+      visual.blocks.5.norm2.weight
+      visual.blocks.5.norm2.bias
+      visual.blocks.5.mlp.fc1.bias
+      visual.blocks.5.mlp.fc2.bias
+      visual.blocks.6.norm1.weight
+      visual.blocks.6.norm1.bias
+      visual.blocks.6.attn.qkv.bias
+      visual.blocks.6.attn.proj.bias
+      visual.blocks.6.norm2.weight
+      visual.blocks.6.norm2.bias
+      visual.blocks.6.mlp.fc1.bias
+      visual.blocks.6.mlp.fc2.bias
+      visual.blocks.7.norm1.weight
+      visual.blocks.7.norm1.bias
+      visual.blocks.7.attn.qkv.bias
+      visual.blocks.7.attn.proj.bias
+      visual.blocks.7.norm2.weight
+      visual.blocks.7.norm2.bias
+      visual.blocks.7.mlp.fc1.bias
+      visual.blocks.7.mlp.fc2.bias
+      visual.blocks.8.norm1.weight
+      visual.blocks.8.norm1.bias
+      visual.blocks.8.attn.qkv.bias
+      visual.blocks.8.attn.proj.bias
+      visual.blocks.8.norm2.weight
+      visual.blocks.8.norm2.bias
+      visual.blocks.8.mlp.fc1.bias
+      visual.blocks.8.mlp.fc2.bias
+      visual.blocks.9.norm1.weight
+      visual.blocks.9.norm1.bias
+      visual.blocks.9.attn.qkv.bias
+      visual.blocks.9.attn.proj.bias
+      visual.blocks.9.norm2.weight
+      visual.blocks.9.norm2.bias
+      visual.blocks.9.mlp.fc1.bias
+      visual.blocks.9.mlp.fc2.bias
+      visual.blocks.10.norm1.weight
+      visual.blocks.10.norm1.bias
+      visual.blocks.10.attn.qkv.bias
+      visual.blocks.10.attn.proj.bias
+      visual.blocks.10.norm2.weight
+      visual.blocks.10.norm2.bias
+      visual.blocks.10.mlp.fc1.bias
+      visual.blocks.10.mlp.fc2.bias
+      visual.blocks.11.norm1.weight
+      visual.blocks.11.norm1.bias
+      visual.blocks.11.attn.qkv.bias
+      visual.blocks.11.attn.proj.bias
+      visual.blocks.11.norm2.weight
+      visual.blocks.11.norm2.bias
+      visual.blocks.11.mlp.fc1.bias
+      visual.blocks.11.mlp.fc2.bias
+      visual.norm.weight
+      visual.norm.bias
+      textual.resblocks.0.attn.in_proj_bias
+      textual.resblocks.0.attn.out_proj.bias
+      textual.resblocks.0.ln_1.weight
+      textual.resblocks.0.ln_1.bias
+      textual.resblocks.0.mlp.c_fc.bias
+      textual.resblocks.0.mlp.c_proj.bias
+      textual.resblocks.0.ln_2.weight
+      textual.resblocks.0.ln_2.bias
+      textual.resblocks.1.attn.in_proj_bias
+      textual.resblocks.1.attn.out_proj.bias
+      textual.resblocks.1.ln_1.weight
+      textual.resblocks.1.ln_1.bias
+      textual.resblocks.1.mlp.c_fc.bias
+      textual.resblocks.1.mlp.c_proj.bias
+      textual.resblocks.1.ln_2.weight
+      textual.resblocks.1.ln_2.bias
+      textual.resblocks.2.attn.in_proj_bias
+      textual.resblocks.2.attn.out_proj.bias
+      textual.resblocks.2.ln_1.weight
+      textual.resblocks.2.ln_1.bias
+      textual.resblocks.2.mlp.c_fc.bias
+      textual.resblocks.2.mlp.c_proj.bias
+      textual.resblocks.2.ln_2.weight
+      textual.resblocks.2.ln_2.bias
+      textual.resblocks.3.attn.in_proj_bias
+      textual.resblocks.3.attn.out_proj.bias
+      textual.resblocks.3.ln_1.weight
+      textual.resblocks.3.ln_1.bias
+      textual.resblocks.3.mlp.c_fc.bias
+      textual.resblocks.3.mlp.c_proj.bias
+      textual.resblocks.3.ln_2.weight
+      textual.resblocks.3.ln_2.bias
+      textual.resblocks.4.attn.in_proj_bias
+      textual.resblocks.4.attn.out_proj.bias
+      textual.resblocks.4.ln_1.weight
+      textual.resblocks.4.ln_1.bias
+      textual.resblocks.4.mlp.c_fc.bias
+      textual.resblocks.4.mlp.c_proj.bias
+      textual.resblocks.4.ln_2.weight
+      textual.resblocks.4.ln_2.bias
+      textual.resblocks.5.attn.in_proj_bias
+      textual.resblocks.5.attn.out_proj.bias
+      textual.resblocks.5.ln_1.weight
+      textual.resblocks.5.ln_1.bias
+      textual.resblocks.5.mlp.c_fc.bias
+      textual.resblocks.5.mlp.c_proj.bias
+      textual.resblocks.5.ln_2.weight
+      textual.resblocks.5.ln_2.bias
+      textual.resblocks.6.attn.in_proj_bias
+      textual.resblocks.6.attn.out_proj.bias
+      textual.resblocks.6.ln_1.weight
+      textual.resblocks.6.ln_1.bias
+      textual.resblocks.6.mlp.c_fc.bias
+      textual.resblocks.6.mlp.c_proj.bias
+      textual.resblocks.6.ln_2.weight
+      textual.resblocks.6.ln_2.bias
+      textual.resblocks.7.attn.in_proj_bias
+      textual.resblocks.7.attn.out_proj.bias
+      textual.resblocks.7.ln_1.weight
+      textual.resblocks.7.ln_1.bias
+      textual.resblocks.7.mlp.c_fc.bias
+      textual.resblocks.7.mlp.c_proj.bias
+      textual.resblocks.7.ln_2.weight
+      textual.resblocks.7.ln_2.bias
+      textual.resblocks.8.attn.in_proj_bias
+      textual.resblocks.8.attn.out_proj.bias
+      textual.resblocks.8.ln_1.weight
+      textual.resblocks.8.ln_1.bias
+      textual.resblocks.8.mlp.c_fc.bias
+      textual.resblocks.8.mlp.c_proj.bias
+      textual.resblocks.8.ln_2.weight
+      textual.resblocks.8.ln_2.bias
+      textual.resblocks.9.attn.in_proj_bias
+      textual.resblocks.9.attn.out_proj.bias
+      textual.resblocks.9.ln_1.weight
+      textual.resblocks.9.ln_1.bias
+      textual.resblocks.9.mlp.c_fc.bias
+      textual.resblocks.9.mlp.c_proj.bias
+      textual.resblocks.9.ln_2.weight
+      textual.resblocks.9.ln_2.bias
+      textual.resblocks.10.attn.in_proj_bias
+      textual.resblocks.10.attn.out_proj.bias
+      textual.resblocks.10.ln_1.weight
+      textual.resblocks.10.ln_1.bias
+      textual.resblocks.10.mlp.c_fc.bias
+      textual.resblocks.10.mlp.c_proj.bias
+      textual.resblocks.10.ln_2.weight
+      textual.resblocks.10.ln_2.bias
+      textual.resblocks.11.attn.in_proj_bias
+      textual.resblocks.11.attn.out_proj.bias
+      textual.resblocks.11.ln_1.weight
+      textual.resblocks.11.ln_1.bias
+      textual.resblocks.11.mlp.c_fc.bias
+      textual.resblocks.11.mlp.c_proj.bias
+      textual.resblocks.11.ln_2.weight
+      textual.resblocks.11.ln_2.bias
+      textual.ln_final.weight
+      textual.ln_final.bias
+  group 2: weight_decay 0.0  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  1 params, 1 elements
+      logit_scale
+  every trainable param in exactly one group: True; not trained (requires_grad=False): ['visual.pos_embed']
+
+---- LR at optimizer.step() k (3.5); scheduler stepped once per iteration as in train.py:189
+LinearWarmupCosineDecayLR total_steps 500000 warmup_steps 4000
+  step      1: lr 0  (distinct across groups: 1)
+  step      2: lr 1.25e-07  (distinct across groups: 1)
+  step   4000: lr 0.000499875  (distinct across groups: 1)
+  step   4001: lr 0.0005  (distinct across groups: 1)
+  step 250000: lr 0.000253168  (distinct across groups: 1)
+  step 500000: lr 5.01472e-15  (distinct across groups: 1)
+
+====================================================================================================
+configs/train_meru_vit_s.py
+====================================================================================================
+
+---- resolved config (model, optim, train)
+model:
+  _target_: hycoclip.models.MERU
+  visual:
+    _target_: hycoclip.encoders.image_encoders.build_timm_vit
+    arch: vit_small_mocov3_patch16_224
+    global_pool: token
+    use_sincos2d_pos: true
+  textual:
+    _target_: hycoclip.encoders.text_encoders.TransformerTextEncoder
+    arch: L12_W512
+    vocab_size: 49408
+    context_length: 77
+  embed_dim: 512
+  curv_init: 1.0
+  learn_curv: true
+  entail_weight: 0.2
+  use_boxes: false
+optim:
+  optimizer:
+    _target_: torch.optim.adamw.AdamW
+    params:
+      _target_: hycoclip.optim.set_weight_decay_per_param
+      weight_decay: 0.2
+      gain_bias_decay: 0.0
+      exclude_params:
+      - logit_scale
+      - visual_alpha
+      - textual_alpha
+      - curv
+    lr: 0.0005
+    betas:
+    - 0.9
+    - 0.98
+    weight_decay: 0.2
+  lr_scheduler:
+    _target_: hycoclip.optim.LinearWarmupCosineDecayLR
+    total_steps: 500000
+    warmup_steps: 4000
+train:
+  seed: 0
+  amp: true
+  amp_dtype: bfloat16
+  total_batch_size: 768
+  num_iterations: 500000
+  cudnn_benchmark: true
+  cudnn_deterministic: false
+  num_workers: 4
+  ddp:
+    broadcast_buffers: false
+    static_graph: true
+  ddp_fp16_compression: true
+
+
+---- model class and pixel normalisation buffers (1.3)
+class MERU
+pixel_mean [0.48500001430511475, 0.4560000002384186, 0.4059999883174896]  pixel_std [0.2290000021457672, 0.2240000069141388, 0.22499999403953552]
+
+---- image encoder (2.1)
+type timm.models.vision_transformer.VisionTransformer  embed_dim 384  depth 12  heads 12  patch (16, 16)  global_pool 'token'  cls_token True  reg_tokens 0  num_classes 0  head Identity
+pos_embed shape (1, 197, 384) requires_grad False  cls row all zero True
+norm layers [('torch.nn.modules.normalization.LayerNorm', 1e-05)]
+dropout modules [('attn_drop', 0.0), ('drop1', 0.0), ('drop2', 0.0), ('head_drop', 0.0), ('pos_drop', 0.0), ('proj_drop', 0.0)]  drop_path modules ['Identity']  ls1 Identity  qkv bias True  act GELU
+pretrained_cfg 'vit_small_patch16_224'
+
+---- text encoder (2.2)
+layers 12  width 512  heads 8  mlp 2048  gelu approximate 'none'  attn dropout 0.0  context 77  vocab 49408  posit_embed learnable True
+ln eps [1e-05]  ln_final LayerNorm  causal mask = strict upper triangle: True
+
+---- projections (2.3)
+visual_proj (512, 384) bias None  textual_proj (512, 512) bias None
+
+---- init statistics (2.6)
+  textual.token_embed.weight                    mean +0.00000 std 0.02000  (target std 0.02000)
+  textual.posit_embed                           mean +0.00004 std 0.01007  (target std 0.01000)
+  textual.resblocks.0.attn.in_proj_weight       mean -0.00003 std 0.04422  (target std 0.04419)
+  textual.resblocks.0.attn.out_proj.weight      mean +0.00000 std 0.00902  (target std 0.00902)
+  textual.resblocks.0.mlp.c_fc.weight           mean -0.00002 std 0.03126  (target std 0.03125)
+  textual.resblocks.0.mlp.c_proj.weight         mean +0.00000 std 0.00902  (target std 0.00902)
+  textual.resblocks.0.attn.in_proj_bias         mean +0.00000 std 0.00000  (target std 0.00000)
+  textual.resblocks.0.mlp.c_fc.bias             mean -0.00025 std 0.02582
+  visual_proj.weight                            mean +0.00009 std 0.05088  (target std 0.05103)
+  textual_proj.weight                           mean -0.00008 std 0.04422  (target std 0.04419)
+  visual.cls_token                              mean -0.00000 std 0.00000  (target std 0.00000)
+  visual.patch_embed.proj.weight                mean +0.00001 std 0.02084
+  visual.blocks.0.attn.qkv.weight               mean -0.00002 std 0.01998  (target std 0.02000)
+  visual.blocks.0.attn.qkv.bias                 mean +0.00000 std 0.00000  (target std 0.00000)
+  visual.blocks.0.mlp.fc1.weight                mean +0.00001 std 0.01998  (target std 0.02000)
+  visual.blocks.0.norm1.weight                  mean +1.00000 std 0.00000
+
+---- learnable scalars (2.5): raw value -> value used by forward
+  logit_scale     raw +2.659260  exp 14.285714  requires_grad True
+  curv            raw +0.000000  exp 1.000000  requires_grad True
+  visual_alpha    raw -3.119162  exp 0.044194  requires_grad True
+  textual_alpha   raw -3.119162  exp 0.044194  requires_grad True
+  curv clamp (log) {'max': 2.302585092994046, 'min': -2.3025850929940455} -> [0.100, 10.000]  entail_weight 0.2
+  logit_scale clamp max 4.6052 -> 100.0030; alphas clamp max 0 -> 1.0 (MERU family)
+
+---- optimizer and parameter groups (3.1-3.4)
+AdamW  defaults lr 0.0005 betas (0.9, 0.98) eps 1e-08 wd 0.2 amsgrad False
+  group 0: weight_decay 0.2  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  102 params, 85,072,768 elements
+      visual.cls_token
+      visual.patch_embed.proj.weight
+      visual.blocks.0.attn.qkv.weight
+      visual.blocks.0.attn.proj.weight
+      visual.blocks.0.mlp.fc1.weight
+      visual.blocks.0.mlp.fc2.weight
+      visual.blocks.1.attn.qkv.weight
+      visual.blocks.1.attn.proj.weight
+      visual.blocks.1.mlp.fc1.weight
+      visual.blocks.1.mlp.fc2.weight
+      visual.blocks.2.attn.qkv.weight
+      visual.blocks.2.attn.proj.weight
+      visual.blocks.2.mlp.fc1.weight
+      visual.blocks.2.mlp.fc2.weight
+      visual.blocks.3.attn.qkv.weight
+      visual.blocks.3.attn.proj.weight
+      visual.blocks.3.mlp.fc1.weight
+      visual.blocks.3.mlp.fc2.weight
+      visual.blocks.4.attn.qkv.weight
+      visual.blocks.4.attn.proj.weight
+      visual.blocks.4.mlp.fc1.weight
+      visual.blocks.4.mlp.fc2.weight
+      visual.blocks.5.attn.qkv.weight
+      visual.blocks.5.attn.proj.weight
+      visual.blocks.5.mlp.fc1.weight
+      visual.blocks.5.mlp.fc2.weight
+      visual.blocks.6.attn.qkv.weight
+      visual.blocks.6.attn.proj.weight
+      visual.blocks.6.mlp.fc1.weight
+      visual.blocks.6.mlp.fc2.weight
+      visual.blocks.7.attn.qkv.weight
+      visual.blocks.7.attn.proj.weight
+      visual.blocks.7.mlp.fc1.weight
+      visual.blocks.7.mlp.fc2.weight
+      visual.blocks.8.attn.qkv.weight
+      visual.blocks.8.attn.proj.weight
+      visual.blocks.8.mlp.fc1.weight
+      visual.blocks.8.mlp.fc2.weight
+      visual.blocks.9.attn.qkv.weight
+      visual.blocks.9.attn.proj.weight
+      visual.blocks.9.mlp.fc1.weight
+      visual.blocks.9.mlp.fc2.weight
+      visual.blocks.10.attn.qkv.weight
+      visual.blocks.10.attn.proj.weight
+      visual.blocks.10.mlp.fc1.weight
+      visual.blocks.10.mlp.fc2.weight
+      visual.blocks.11.attn.qkv.weight
+      visual.blocks.11.attn.proj.weight
+      visual.blocks.11.mlp.fc1.weight
+      visual.blocks.11.mlp.fc2.weight
+      textual.posit_embed
+      textual.token_embed.weight
+      textual.resblocks.0.attn.in_proj_weight
+      textual.resblocks.0.attn.out_proj.weight
+      textual.resblocks.0.mlp.c_fc.weight
+      textual.resblocks.0.mlp.c_proj.weight
+      textual.resblocks.1.attn.in_proj_weight
+      textual.resblocks.1.attn.out_proj.weight
+      textual.resblocks.1.mlp.c_fc.weight
+      textual.resblocks.1.mlp.c_proj.weight
+      textual.resblocks.2.attn.in_proj_weight
+      textual.resblocks.2.attn.out_proj.weight
+      textual.resblocks.2.mlp.c_fc.weight
+      textual.resblocks.2.mlp.c_proj.weight
+      textual.resblocks.3.attn.in_proj_weight
+      textual.resblocks.3.attn.out_proj.weight
+      textual.resblocks.3.mlp.c_fc.weight
+      textual.resblocks.3.mlp.c_proj.weight
+      textual.resblocks.4.attn.in_proj_weight
+      textual.resblocks.4.attn.out_proj.weight
+      textual.resblocks.4.mlp.c_fc.weight
+      textual.resblocks.4.mlp.c_proj.weight
+      textual.resblocks.5.attn.in_proj_weight
+      textual.resblocks.5.attn.out_proj.weight
+      textual.resblocks.5.mlp.c_fc.weight
+      textual.resblocks.5.mlp.c_proj.weight
+      textual.resblocks.6.attn.in_proj_weight
+      textual.resblocks.6.attn.out_proj.weight
+      textual.resblocks.6.mlp.c_fc.weight
+      textual.resblocks.6.mlp.c_proj.weight
+      textual.resblocks.7.attn.in_proj_weight
+      textual.resblocks.7.attn.out_proj.weight
+      textual.resblocks.7.mlp.c_fc.weight
+      textual.resblocks.7.mlp.c_proj.weight
+      textual.resblocks.8.attn.in_proj_weight
+      textual.resblocks.8.attn.out_proj.weight
+      textual.resblocks.8.mlp.c_fc.weight
+      textual.resblocks.8.mlp.c_proj.weight
+      textual.resblocks.9.attn.in_proj_weight
+      textual.resblocks.9.attn.out_proj.weight
+      textual.resblocks.9.mlp.c_fc.weight
+      textual.resblocks.9.mlp.c_proj.weight
+      textual.resblocks.10.attn.in_proj_weight
+      textual.resblocks.10.attn.out_proj.weight
+      textual.resblocks.10.mlp.c_fc.weight
+      textual.resblocks.10.mlp.c_proj.weight
+      textual.resblocks.11.attn.in_proj_weight
+      textual.resblocks.11.attn.out_proj.weight
+      textual.resblocks.11.mlp.c_fc.weight
+      textual.resblocks.11.mlp.c_proj.weight
+      visual_proj.weight
+      textual_proj.weight
+  group 1: weight_decay 0.2  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  197 params, 141,952 elements
+      visual.patch_embed.proj.bias
+      visual.blocks.0.norm1.weight
+      visual.blocks.0.norm1.bias
+      visual.blocks.0.attn.qkv.bias
+      visual.blocks.0.attn.proj.bias
+      visual.blocks.0.norm2.weight
+      visual.blocks.0.norm2.bias
+      visual.blocks.0.mlp.fc1.bias
+      visual.blocks.0.mlp.fc2.bias
+      visual.blocks.1.norm1.weight
+      visual.blocks.1.norm1.bias
+      visual.blocks.1.attn.qkv.bias
+      visual.blocks.1.attn.proj.bias
+      visual.blocks.1.norm2.weight
+      visual.blocks.1.norm2.bias
+      visual.blocks.1.mlp.fc1.bias
+      visual.blocks.1.mlp.fc2.bias
+      visual.blocks.2.norm1.weight
+      visual.blocks.2.norm1.bias
+      visual.blocks.2.attn.qkv.bias
+      visual.blocks.2.attn.proj.bias
+      visual.blocks.2.norm2.weight
+      visual.blocks.2.norm2.bias
+      visual.blocks.2.mlp.fc1.bias
+      visual.blocks.2.mlp.fc2.bias
+      visual.blocks.3.norm1.weight
+      visual.blocks.3.norm1.bias
+      visual.blocks.3.attn.qkv.bias
+      visual.blocks.3.attn.proj.bias
+      visual.blocks.3.norm2.weight
+      visual.blocks.3.norm2.bias
+      visual.blocks.3.mlp.fc1.bias
+      visual.blocks.3.mlp.fc2.bias
+      visual.blocks.4.norm1.weight
+      visual.blocks.4.norm1.bias
+      visual.blocks.4.attn.qkv.bias
+      visual.blocks.4.attn.proj.bias
+      visual.blocks.4.norm2.weight
+      visual.blocks.4.norm2.bias
+      visual.blocks.4.mlp.fc1.bias
+      visual.blocks.4.mlp.fc2.bias
+      visual.blocks.5.norm1.weight
+      visual.blocks.5.norm1.bias
+      visual.blocks.5.attn.qkv.bias
+      visual.blocks.5.attn.proj.bias
+      visual.blocks.5.norm2.weight
+      visual.blocks.5.norm2.bias
+      visual.blocks.5.mlp.fc1.bias
+      visual.blocks.5.mlp.fc2.bias
+      visual.blocks.6.norm1.weight
+      visual.blocks.6.norm1.bias
+      visual.blocks.6.attn.qkv.bias
+      visual.blocks.6.attn.proj.bias
+      visual.blocks.6.norm2.weight
+      visual.blocks.6.norm2.bias
+      visual.blocks.6.mlp.fc1.bias
+      visual.blocks.6.mlp.fc2.bias
+      visual.blocks.7.norm1.weight
+      visual.blocks.7.norm1.bias
+      visual.blocks.7.attn.qkv.bias
+      visual.blocks.7.attn.proj.bias
+      visual.blocks.7.norm2.weight
+      visual.blocks.7.norm2.bias
+      visual.blocks.7.mlp.fc1.bias
+      visual.blocks.7.mlp.fc2.bias
+      visual.blocks.8.norm1.weight
+      visual.blocks.8.norm1.bias
+      visual.blocks.8.attn.qkv.bias
+      visual.blocks.8.attn.proj.bias
+      visual.blocks.8.norm2.weight
+      visual.blocks.8.norm2.bias
+      visual.blocks.8.mlp.fc1.bias
+      visual.blocks.8.mlp.fc2.bias
+      visual.blocks.9.norm1.weight
+      visual.blocks.9.norm1.bias
+      visual.blocks.9.attn.qkv.bias
+      visual.blocks.9.attn.proj.bias
+      visual.blocks.9.norm2.weight
+      visual.blocks.9.norm2.bias
+      visual.blocks.9.mlp.fc1.bias
+      visual.blocks.9.mlp.fc2.bias
+      visual.blocks.10.norm1.weight
+      visual.blocks.10.norm1.bias
+      visual.blocks.10.attn.qkv.bias
+      visual.blocks.10.attn.proj.bias
+      visual.blocks.10.norm2.weight
+      visual.blocks.10.norm2.bias
+      visual.blocks.10.mlp.fc1.bias
+      visual.blocks.10.mlp.fc2.bias
+      visual.blocks.11.norm1.weight
+      visual.blocks.11.norm1.bias
+      visual.blocks.11.attn.qkv.bias
+      visual.blocks.11.attn.proj.bias
+      visual.blocks.11.norm2.weight
+      visual.blocks.11.norm2.bias
+      visual.blocks.11.mlp.fc1.bias
+      visual.blocks.11.mlp.fc2.bias
+      visual.norm.weight
+      visual.norm.bias
+      textual.resblocks.0.attn.in_proj_bias
+      textual.resblocks.0.attn.out_proj.bias
+      textual.resblocks.0.ln_1.weight
+      textual.resblocks.0.ln_1.bias
+      textual.resblocks.0.mlp.c_fc.bias
+      textual.resblocks.0.mlp.c_proj.bias
+      textual.resblocks.0.ln_2.weight
+      textual.resblocks.0.ln_2.bias
+      textual.resblocks.1.attn.in_proj_bias
+      textual.resblocks.1.attn.out_proj.bias
+      textual.resblocks.1.ln_1.weight
+      textual.resblocks.1.ln_1.bias
+      textual.resblocks.1.mlp.c_fc.bias
+      textual.resblocks.1.mlp.c_proj.bias
+      textual.resblocks.1.ln_2.weight
+      textual.resblocks.1.ln_2.bias
+      textual.resblocks.2.attn.in_proj_bias
+      textual.resblocks.2.attn.out_proj.bias
+      textual.resblocks.2.ln_1.weight
+      textual.resblocks.2.ln_1.bias
+      textual.resblocks.2.mlp.c_fc.bias
+      textual.resblocks.2.mlp.c_proj.bias
+      textual.resblocks.2.ln_2.weight
+      textual.resblocks.2.ln_2.bias
+      textual.resblocks.3.attn.in_proj_bias
+      textual.resblocks.3.attn.out_proj.bias
+      textual.resblocks.3.ln_1.weight
+      textual.resblocks.3.ln_1.bias
+      textual.resblocks.3.mlp.c_fc.bias
+      textual.resblocks.3.mlp.c_proj.bias
+      textual.resblocks.3.ln_2.weight
+      textual.resblocks.3.ln_2.bias
+      textual.resblocks.4.attn.in_proj_bias
+      textual.resblocks.4.attn.out_proj.bias
+      textual.resblocks.4.ln_1.weight
+      textual.resblocks.4.ln_1.bias
+      textual.resblocks.4.mlp.c_fc.bias
+      textual.resblocks.4.mlp.c_proj.bias
+      textual.resblocks.4.ln_2.weight
+      textual.resblocks.4.ln_2.bias
+      textual.resblocks.5.attn.in_proj_bias
+      textual.resblocks.5.attn.out_proj.bias
+      textual.resblocks.5.ln_1.weight
+      textual.resblocks.5.ln_1.bias
+      textual.resblocks.5.mlp.c_fc.bias
+      textual.resblocks.5.mlp.c_proj.bias
+      textual.resblocks.5.ln_2.weight
+      textual.resblocks.5.ln_2.bias
+      textual.resblocks.6.attn.in_proj_bias
+      textual.resblocks.6.attn.out_proj.bias
+      textual.resblocks.6.ln_1.weight
+      textual.resblocks.6.ln_1.bias
+      textual.resblocks.6.mlp.c_fc.bias
+      textual.resblocks.6.mlp.c_proj.bias
+      textual.resblocks.6.ln_2.weight
+      textual.resblocks.6.ln_2.bias
+      textual.resblocks.7.attn.in_proj_bias
+      textual.resblocks.7.attn.out_proj.bias
+      textual.resblocks.7.ln_1.weight
+      textual.resblocks.7.ln_1.bias
+      textual.resblocks.7.mlp.c_fc.bias
+      textual.resblocks.7.mlp.c_proj.bias
+      textual.resblocks.7.ln_2.weight
+      textual.resblocks.7.ln_2.bias
+      textual.resblocks.8.attn.in_proj_bias
+      textual.resblocks.8.attn.out_proj.bias
+      textual.resblocks.8.ln_1.weight
+      textual.resblocks.8.ln_1.bias
+      textual.resblocks.8.mlp.c_fc.bias
+      textual.resblocks.8.mlp.c_proj.bias
+      textual.resblocks.8.ln_2.weight
+      textual.resblocks.8.ln_2.bias
+      textual.resblocks.9.attn.in_proj_bias
+      textual.resblocks.9.attn.out_proj.bias
+      textual.resblocks.9.ln_1.weight
+      textual.resblocks.9.ln_1.bias
+      textual.resblocks.9.mlp.c_fc.bias
+      textual.resblocks.9.mlp.c_proj.bias
+      textual.resblocks.9.ln_2.weight
+      textual.resblocks.9.ln_2.bias
+      textual.resblocks.10.attn.in_proj_bias
+      textual.resblocks.10.attn.out_proj.bias
+      textual.resblocks.10.ln_1.weight
+      textual.resblocks.10.ln_1.bias
+      textual.resblocks.10.mlp.c_fc.bias
+      textual.resblocks.10.mlp.c_proj.bias
+      textual.resblocks.10.ln_2.weight
+      textual.resblocks.10.ln_2.bias
+      textual.resblocks.11.attn.in_proj_bias
+      textual.resblocks.11.attn.out_proj.bias
+      textual.resblocks.11.ln_1.weight
+      textual.resblocks.11.ln_1.bias
+      textual.resblocks.11.mlp.c_fc.bias
+      textual.resblocks.11.mlp.c_proj.bias
+      textual.resblocks.11.ln_2.weight
+      textual.resblocks.11.ln_2.bias
+      textual.ln_final.weight
+      textual.ln_final.bias
+  group 2: weight_decay 0.0  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  4 params, 4 elements
+      logit_scale
+      curv
+      visual_alpha
+      textual_alpha
+  every trainable param in exactly one group: True; not trained (requires_grad=False): ['visual.pos_embed']
+
+---- LR at optimizer.step() k (3.5); scheduler stepped once per iteration as in train.py:189
+LinearWarmupCosineDecayLR total_steps 500000 warmup_steps 4000
+  step      1: lr 0  (distinct across groups: 1)
+  step      2: lr 1.25e-07  (distinct across groups: 1)
+  step   4000: lr 0.000499875  (distinct across groups: 1)
+  step   4001: lr 0.0005  (distinct across groups: 1)
+  step 250000: lr 0.000253168  (distinct across groups: 1)
+  step 500000: lr 5.01472e-15  (distinct across groups: 1)
+
+====================================================================================================
+configs/train_meru_vit_b.py
+====================================================================================================
+
+---- resolved config (model, optim, train)
+model:
+  _target_: hycoclip.models.MERU
+  visual:
+    _target_: hycoclip.encoders.image_encoders.build_timm_vit
+    arch: vit_base_patch16_224
+    global_pool: token
+    use_sincos2d_pos: true
+  textual:
+    _target_: hycoclip.encoders.text_encoders.TransformerTextEncoder
+    arch: L12_W512
+    vocab_size: 49408
+    context_length: 77
+  embed_dim: 512
+  curv_init: 1.0
+  learn_curv: true
+  entail_weight: 0.2
+  use_boxes: false
+optim:
+  optimizer:
+    _target_: torch.optim.adamw.AdamW
+    params:
+      _target_: hycoclip.optim.set_weight_decay_per_param
+      weight_decay: 0.2
+      gain_bias_decay: 0.0
+      exclude_params:
+      - logit_scale
+      - visual_alpha
+      - textual_alpha
+      - curv
+    lr: 0.0005
+    betas:
+    - 0.9
+    - 0.98
+    weight_decay: 0.2
+  lr_scheduler:
+    _target_: hycoclip.optim.LinearWarmupCosineDecayLR
+    total_steps: 500000
+    warmup_steps: 4000
+train:
+  seed: 0
+  amp: true
+  amp_dtype: bfloat16
+  total_batch_size: 768
+  num_iterations: 500000
+  cudnn_benchmark: true
+  cudnn_deterministic: false
+  num_workers: 4
+  ddp:
+    broadcast_buffers: false
+    static_graph: true
+  ddp_fp16_compression: true
+
+
+---- model class and pixel normalisation buffers (1.3)
+class MERU
+pixel_mean [0.48500001430511475, 0.4560000002384186, 0.4059999883174896]  pixel_std [0.2290000021457672, 0.2240000069141388, 0.22499999403953552]
+
+---- image encoder (2.1)
+type timm.models.vision_transformer.VisionTransformer  embed_dim 768  depth 12  heads 12  patch (16, 16)  global_pool 'token'  cls_token True  reg_tokens 0  num_classes 0  head Identity
+pos_embed shape (1, 197, 768) requires_grad False  cls row all zero True
+norm layers [('torch.nn.modules.normalization.LayerNorm', 1e-05)]
+dropout modules [('attn_drop', 0.0), ('drop1', 0.0), ('drop2', 0.0), ('head_drop', 0.0), ('pos_drop', 0.0), ('proj_drop', 0.0)]  drop_path modules ['Identity']  ls1 Identity  qkv bias True  act GELU
+pretrained_cfg 'vit_base_patch16_224'
+
+---- text encoder (2.2)
+layers 12  width 512  heads 8  mlp 2048  gelu approximate 'none'  attn dropout 0.0  context 77  vocab 49408  posit_embed learnable True
+ln eps [1e-05]  ln_final LayerNorm  causal mask = strict upper triangle: True
+
+---- projections (2.3)
+visual_proj (512, 768) bias None  textual_proj (512, 512) bias None
+
+---- init statistics (2.6)
+  textual.token_embed.weight                    mean -0.00000 std 0.02000  (target std 0.02000)
+  textual.posit_embed                           mean -0.00002 std 0.01008  (target std 0.01000)
+  textual.resblocks.0.attn.in_proj_weight       mean -0.00003 std 0.04415  (target std 0.04419)
+  textual.resblocks.0.attn.out_proj.weight      mean -0.00003 std 0.00902  (target std 0.00902)
+  textual.resblocks.0.mlp.c_fc.weight           mean +0.00002 std 0.03124  (target std 0.03125)
+  textual.resblocks.0.mlp.c_proj.weight         mean -0.00002 std 0.00903  (target std 0.00902)
+  textual.resblocks.0.attn.in_proj_bias         mean +0.00000 std 0.00000  (target std 0.00000)
+  textual.resblocks.0.mlp.c_fc.bias             mean +0.00029 std 0.02532
+  visual_proj.weight                            mean -0.00001 std 0.03611  (target std 0.03608)
+  textual_proj.weight                           mean -0.00005 std 0.04425  (target std 0.04419)
+  visual.cls_token                              mean -0.00000 std 0.00000  (target std 0.00000)
+  visual.patch_embed.proj.weight                mean +0.00003 std 0.02083
+  visual.blocks.0.attn.qkv.weight               mean +0.00001 std 0.01999  (target std 0.02000)
+  visual.blocks.0.attn.qkv.bias                 mean +0.00000 std 0.00000  (target std 0.00000)
+  visual.blocks.0.mlp.fc1.weight                mean -0.00001 std 0.02000  (target std 0.02000)
+  visual.blocks.0.norm1.weight                  mean +1.00000 std 0.00000
+
+---- learnable scalars (2.5): raw value -> value used by forward
+  logit_scale     raw +2.659260  exp 14.285714  requires_grad True
+  curv            raw +0.000000  exp 1.000000  requires_grad True
+  visual_alpha    raw -3.119162  exp 0.044194  requires_grad True
+  textual_alpha   raw -3.119162  exp 0.044194  requires_grad True
+  curv clamp (log) {'max': 2.302585092994046, 'min': -2.3025850929940455} -> [0.100, 10.000]  entail_weight 0.2
+  logit_scale clamp max 4.6052 -> 100.0030; alphas clamp max 0 -> 1.0 (MERU family)
+
+---- optimizer and parameter groups (3.1-3.4)
+AdamW  defaults lr 0.0005 betas (0.9, 0.98) eps 1e-08 wd 0.2 amsgrad False
+  group 0: weight_decay 0.2  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  102 params, 149,265,664 elements
+      visual.cls_token
+      visual.patch_embed.proj.weight
+      visual.blocks.0.attn.qkv.weight
+      visual.blocks.0.attn.proj.weight
+      visual.blocks.0.mlp.fc1.weight
+      visual.blocks.0.mlp.fc2.weight
+      visual.blocks.1.attn.qkv.weight
+      visual.blocks.1.attn.proj.weight
+      visual.blocks.1.mlp.fc1.weight
+      visual.blocks.1.mlp.fc2.weight
+      visual.blocks.2.attn.qkv.weight
+      visual.blocks.2.attn.proj.weight
+      visual.blocks.2.mlp.fc1.weight
+      visual.blocks.2.mlp.fc2.weight
+      visual.blocks.3.attn.qkv.weight
+      visual.blocks.3.attn.proj.weight
+      visual.blocks.3.mlp.fc1.weight
+      visual.blocks.3.mlp.fc2.weight
+      visual.blocks.4.attn.qkv.weight
+      visual.blocks.4.attn.proj.weight
+      visual.blocks.4.mlp.fc1.weight
+      visual.blocks.4.mlp.fc2.weight
+      visual.blocks.5.attn.qkv.weight
+      visual.blocks.5.attn.proj.weight
+      visual.blocks.5.mlp.fc1.weight
+      visual.blocks.5.mlp.fc2.weight
+      visual.blocks.6.attn.qkv.weight
+      visual.blocks.6.attn.proj.weight
+      visual.blocks.6.mlp.fc1.weight
+      visual.blocks.6.mlp.fc2.weight
+      visual.blocks.7.attn.qkv.weight
+      visual.blocks.7.attn.proj.weight
+      visual.blocks.7.mlp.fc1.weight
+      visual.blocks.7.mlp.fc2.weight
+      visual.blocks.8.attn.qkv.weight
+      visual.blocks.8.attn.proj.weight
+      visual.blocks.8.mlp.fc1.weight
+      visual.blocks.8.mlp.fc2.weight
+      visual.blocks.9.attn.qkv.weight
+      visual.blocks.9.attn.proj.weight
+      visual.blocks.9.mlp.fc1.weight
+      visual.blocks.9.mlp.fc2.weight
+      visual.blocks.10.attn.qkv.weight
+      visual.blocks.10.attn.proj.weight
+      visual.blocks.10.mlp.fc1.weight
+      visual.blocks.10.mlp.fc2.weight
+      visual.blocks.11.attn.qkv.weight
+      visual.blocks.11.attn.proj.weight
+      visual.blocks.11.mlp.fc1.weight
+      visual.blocks.11.mlp.fc2.weight
+      textual.posit_embed
+      textual.token_embed.weight
+      textual.resblocks.0.attn.in_proj_weight
+      textual.resblocks.0.attn.out_proj.weight
+      textual.resblocks.0.mlp.c_fc.weight
+      textual.resblocks.0.mlp.c_proj.weight
+      textual.resblocks.1.attn.in_proj_weight
+      textual.resblocks.1.attn.out_proj.weight
+      textual.resblocks.1.mlp.c_fc.weight
+      textual.resblocks.1.mlp.c_proj.weight
+      textual.resblocks.2.attn.in_proj_weight
+      textual.resblocks.2.attn.out_proj.weight
+      textual.resblocks.2.mlp.c_fc.weight
+      textual.resblocks.2.mlp.c_proj.weight
+      textual.resblocks.3.attn.in_proj_weight
+      textual.resblocks.3.attn.out_proj.weight
+      textual.resblocks.3.mlp.c_fc.weight
+      textual.resblocks.3.mlp.c_proj.weight
+      textual.resblocks.4.attn.in_proj_weight
+      textual.resblocks.4.attn.out_proj.weight
+      textual.resblocks.4.mlp.c_fc.weight
+      textual.resblocks.4.mlp.c_proj.weight
+      textual.resblocks.5.attn.in_proj_weight
+      textual.resblocks.5.attn.out_proj.weight
+      textual.resblocks.5.mlp.c_fc.weight
+      textual.resblocks.5.mlp.c_proj.weight
+      textual.resblocks.6.attn.in_proj_weight
+      textual.resblocks.6.attn.out_proj.weight
+      textual.resblocks.6.mlp.c_fc.weight
+      textual.resblocks.6.mlp.c_proj.weight
+      textual.resblocks.7.attn.in_proj_weight
+      textual.resblocks.7.attn.out_proj.weight
+      textual.resblocks.7.mlp.c_fc.weight
+      textual.resblocks.7.mlp.c_proj.weight
+      textual.resblocks.8.attn.in_proj_weight
+      textual.resblocks.8.attn.out_proj.weight
+      textual.resblocks.8.mlp.c_fc.weight
+      textual.resblocks.8.mlp.c_proj.weight
+      textual.resblocks.9.attn.in_proj_weight
+      textual.resblocks.9.attn.out_proj.weight
+      textual.resblocks.9.mlp.c_fc.weight
+      textual.resblocks.9.mlp.c_proj.weight
+      textual.resblocks.10.attn.in_proj_weight
+      textual.resblocks.10.attn.out_proj.weight
+      textual.resblocks.10.mlp.c_fc.weight
+      textual.resblocks.10.mlp.c_proj.weight
+      textual.resblocks.11.attn.in_proj_weight
+      textual.resblocks.11.attn.out_proj.weight
+      textual.resblocks.11.mlp.c_fc.weight
+      textual.resblocks.11.mlp.c_proj.weight
+      visual_proj.weight
+      textual_proj.weight
+  group 1: weight_decay 0.2  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  197 params, 203,008 elements
+      visual.patch_embed.proj.bias
+      visual.blocks.0.norm1.weight
+      visual.blocks.0.norm1.bias
+      visual.blocks.0.attn.qkv.bias
+      visual.blocks.0.attn.proj.bias
+      visual.blocks.0.norm2.weight
+      visual.blocks.0.norm2.bias
+      visual.blocks.0.mlp.fc1.bias
+      visual.blocks.0.mlp.fc2.bias
+      visual.blocks.1.norm1.weight
+      visual.blocks.1.norm1.bias
+      visual.blocks.1.attn.qkv.bias
+      visual.blocks.1.attn.proj.bias
+      visual.blocks.1.norm2.weight
+      visual.blocks.1.norm2.bias
+      visual.blocks.1.mlp.fc1.bias
+      visual.blocks.1.mlp.fc2.bias
+      visual.blocks.2.norm1.weight
+      visual.blocks.2.norm1.bias
+      visual.blocks.2.attn.qkv.bias
+      visual.blocks.2.attn.proj.bias
+      visual.blocks.2.norm2.weight
+      visual.blocks.2.norm2.bias
+      visual.blocks.2.mlp.fc1.bias
+      visual.blocks.2.mlp.fc2.bias
+      visual.blocks.3.norm1.weight
+      visual.blocks.3.norm1.bias
+      visual.blocks.3.attn.qkv.bias
+      visual.blocks.3.attn.proj.bias
+      visual.blocks.3.norm2.weight
+      visual.blocks.3.norm2.bias
+      visual.blocks.3.mlp.fc1.bias
+      visual.blocks.3.mlp.fc2.bias
+      visual.blocks.4.norm1.weight
+      visual.blocks.4.norm1.bias
+      visual.blocks.4.attn.qkv.bias
+      visual.blocks.4.attn.proj.bias
+      visual.blocks.4.norm2.weight
+      visual.blocks.4.norm2.bias
+      visual.blocks.4.mlp.fc1.bias
+      visual.blocks.4.mlp.fc2.bias
+      visual.blocks.5.norm1.weight
+      visual.blocks.5.norm1.bias
+      visual.blocks.5.attn.qkv.bias
+      visual.blocks.5.attn.proj.bias
+      visual.blocks.5.norm2.weight
+      visual.blocks.5.norm2.bias
+      visual.blocks.5.mlp.fc1.bias
+      visual.blocks.5.mlp.fc2.bias
+      visual.blocks.6.norm1.weight
+      visual.blocks.6.norm1.bias
+      visual.blocks.6.attn.qkv.bias
+      visual.blocks.6.attn.proj.bias
+      visual.blocks.6.norm2.weight
+      visual.blocks.6.norm2.bias
+      visual.blocks.6.mlp.fc1.bias
+      visual.blocks.6.mlp.fc2.bias
+      visual.blocks.7.norm1.weight
+      visual.blocks.7.norm1.bias
+      visual.blocks.7.attn.qkv.bias
+      visual.blocks.7.attn.proj.bias
+      visual.blocks.7.norm2.weight
+      visual.blocks.7.norm2.bias
+      visual.blocks.7.mlp.fc1.bias
+      visual.blocks.7.mlp.fc2.bias
+      visual.blocks.8.norm1.weight
+      visual.blocks.8.norm1.bias
+      visual.blocks.8.attn.qkv.bias
+      visual.blocks.8.attn.proj.bias
+      visual.blocks.8.norm2.weight
+      visual.blocks.8.norm2.bias
+      visual.blocks.8.mlp.fc1.bias
+      visual.blocks.8.mlp.fc2.bias
+      visual.blocks.9.norm1.weight
+      visual.blocks.9.norm1.bias
+      visual.blocks.9.attn.qkv.bias
+      visual.blocks.9.attn.proj.bias
+      visual.blocks.9.norm2.weight
+      visual.blocks.9.norm2.bias
+      visual.blocks.9.mlp.fc1.bias
+      visual.blocks.9.mlp.fc2.bias
+      visual.blocks.10.norm1.weight
+      visual.blocks.10.norm1.bias
+      visual.blocks.10.attn.qkv.bias
+      visual.blocks.10.attn.proj.bias
+      visual.blocks.10.norm2.weight
+      visual.blocks.10.norm2.bias
+      visual.blocks.10.mlp.fc1.bias
+      visual.blocks.10.mlp.fc2.bias
+      visual.blocks.11.norm1.weight
+      visual.blocks.11.norm1.bias
+      visual.blocks.11.attn.qkv.bias
+      visual.blocks.11.attn.proj.bias
+      visual.blocks.11.norm2.weight
+      visual.blocks.11.norm2.bias
+      visual.blocks.11.mlp.fc1.bias
+      visual.blocks.11.mlp.fc2.bias
+      visual.norm.weight
+      visual.norm.bias
+      textual.resblocks.0.attn.in_proj_bias
+      textual.resblocks.0.attn.out_proj.bias
+      textual.resblocks.0.ln_1.weight
+      textual.resblocks.0.ln_1.bias
+      textual.resblocks.0.mlp.c_fc.bias
+      textual.resblocks.0.mlp.c_proj.bias
+      textual.resblocks.0.ln_2.weight
+      textual.resblocks.0.ln_2.bias
+      textual.resblocks.1.attn.in_proj_bias
+      textual.resblocks.1.attn.out_proj.bias
+      textual.resblocks.1.ln_1.weight
+      textual.resblocks.1.ln_1.bias
+      textual.resblocks.1.mlp.c_fc.bias
+      textual.resblocks.1.mlp.c_proj.bias
+      textual.resblocks.1.ln_2.weight
+      textual.resblocks.1.ln_2.bias
+      textual.resblocks.2.attn.in_proj_bias
+      textual.resblocks.2.attn.out_proj.bias
+      textual.resblocks.2.ln_1.weight
+      textual.resblocks.2.ln_1.bias
+      textual.resblocks.2.mlp.c_fc.bias
+      textual.resblocks.2.mlp.c_proj.bias
+      textual.resblocks.2.ln_2.weight
+      textual.resblocks.2.ln_2.bias
+      textual.resblocks.3.attn.in_proj_bias
+      textual.resblocks.3.attn.out_proj.bias
+      textual.resblocks.3.ln_1.weight
+      textual.resblocks.3.ln_1.bias
+      textual.resblocks.3.mlp.c_fc.bias
+      textual.resblocks.3.mlp.c_proj.bias
+      textual.resblocks.3.ln_2.weight
+      textual.resblocks.3.ln_2.bias
+      textual.resblocks.4.attn.in_proj_bias
+      textual.resblocks.4.attn.out_proj.bias
+      textual.resblocks.4.ln_1.weight
+      textual.resblocks.4.ln_1.bias
+      textual.resblocks.4.mlp.c_fc.bias
+      textual.resblocks.4.mlp.c_proj.bias
+      textual.resblocks.4.ln_2.weight
+      textual.resblocks.4.ln_2.bias
+      textual.resblocks.5.attn.in_proj_bias
+      textual.resblocks.5.attn.out_proj.bias
+      textual.resblocks.5.ln_1.weight
+      textual.resblocks.5.ln_1.bias
+      textual.resblocks.5.mlp.c_fc.bias
+      textual.resblocks.5.mlp.c_proj.bias
+      textual.resblocks.5.ln_2.weight
+      textual.resblocks.5.ln_2.bias
+      textual.resblocks.6.attn.in_proj_bias
+      textual.resblocks.6.attn.out_proj.bias
+      textual.resblocks.6.ln_1.weight
+      textual.resblocks.6.ln_1.bias
+      textual.resblocks.6.mlp.c_fc.bias
+      textual.resblocks.6.mlp.c_proj.bias
+      textual.resblocks.6.ln_2.weight
+      textual.resblocks.6.ln_2.bias
+      textual.resblocks.7.attn.in_proj_bias
+      textual.resblocks.7.attn.out_proj.bias
+      textual.resblocks.7.ln_1.weight
+      textual.resblocks.7.ln_1.bias
+      textual.resblocks.7.mlp.c_fc.bias
+      textual.resblocks.7.mlp.c_proj.bias
+      textual.resblocks.7.ln_2.weight
+      textual.resblocks.7.ln_2.bias
+      textual.resblocks.8.attn.in_proj_bias
+      textual.resblocks.8.attn.out_proj.bias
+      textual.resblocks.8.ln_1.weight
+      textual.resblocks.8.ln_1.bias
+      textual.resblocks.8.mlp.c_fc.bias
+      textual.resblocks.8.mlp.c_proj.bias
+      textual.resblocks.8.ln_2.weight
+      textual.resblocks.8.ln_2.bias
+      textual.resblocks.9.attn.in_proj_bias
+      textual.resblocks.9.attn.out_proj.bias
+      textual.resblocks.9.ln_1.weight
+      textual.resblocks.9.ln_1.bias
+      textual.resblocks.9.mlp.c_fc.bias
+      textual.resblocks.9.mlp.c_proj.bias
+      textual.resblocks.9.ln_2.weight
+      textual.resblocks.9.ln_2.bias
+      textual.resblocks.10.attn.in_proj_bias
+      textual.resblocks.10.attn.out_proj.bias
+      textual.resblocks.10.ln_1.weight
+      textual.resblocks.10.ln_1.bias
+      textual.resblocks.10.mlp.c_fc.bias
+      textual.resblocks.10.mlp.c_proj.bias
+      textual.resblocks.10.ln_2.weight
+      textual.resblocks.10.ln_2.bias
+      textual.resblocks.11.attn.in_proj_bias
+      textual.resblocks.11.attn.out_proj.bias
+      textual.resblocks.11.ln_1.weight
+      textual.resblocks.11.ln_1.bias
+      textual.resblocks.11.mlp.c_fc.bias
+      textual.resblocks.11.mlp.c_proj.bias
+      textual.resblocks.11.ln_2.weight
+      textual.resblocks.11.ln_2.bias
+      textual.ln_final.weight
+      textual.ln_final.bias
+  group 2: weight_decay 0.0  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  4 params, 4 elements
+      logit_scale
+      curv
+      visual_alpha
+      textual_alpha
+  every trainable param in exactly one group: True; not trained (requires_grad=False): ['visual.pos_embed']
+
+---- LR at optimizer.step() k (3.5); scheduler stepped once per iteration as in train.py:189
+LinearWarmupCosineDecayLR total_steps 500000 warmup_steps 4000
+  step      1: lr 0  (distinct across groups: 1)
+  step      2: lr 1.25e-07  (distinct across groups: 1)
+  step   4000: lr 0.000499875  (distinct across groups: 1)
+  step   4001: lr 0.0005  (distinct across groups: 1)
+  step 250000: lr 0.000253168  (distinct across groups: 1)
+  step 500000: lr 5.01472e-15  (distinct across groups: 1)
+
+====================================================================================================
+configs/train_hycoclip_vit_s.py
+====================================================================================================
+
+---- resolved config (model, optim, train)
+model:
+  _target_: hycoclip.models.HyCoCLIP
+  visual:
+    _target_: hycoclip.encoders.image_encoders.build_timm_vit
+    arch: vit_small_mocov3_patch16_224
+    global_pool: token
+    use_sincos2d_pos: true
+  textual:
+    _target_: hycoclip.encoders.text_encoders.TransformerTextEncoder
+    arch: L12_W512
+    vocab_size: 49408
+    context_length: 77
+  embed_dim: 512
+  curv_init: 1.0
+  learn_curv: true
+  entail_weight: 0.2
+  use_boxes: true
+optim:
+  optimizer:
+    _target_: torch.optim.adamw.AdamW
+    params:
+      _target_: hycoclip.optim.set_weight_decay_per_param
+      weight_decay: 0.2
+      gain_bias_decay: 0.0
+      exclude_params:
+      - logit_scale
+      - visual_alpha
+      - textual_alpha
+      - curv
+    lr: 0.0005
+    betas:
+    - 0.9
+    - 0.98
+    weight_decay: 0.2
+  lr_scheduler:
+    _target_: hycoclip.optim.LinearWarmupCosineDecayLR
+    total_steps: 500000
+    warmup_steps: 4000
+train:
+  seed: 0
+  amp: true
+  amp_dtype: bfloat16
+  total_batch_size: 768
+  num_iterations: 500000
+  cudnn_benchmark: true
+  cudnn_deterministic: false
+  num_workers: 4
+  ddp:
+    broadcast_buffers: false
+    static_graph: true
+  ddp_fp16_compression: true
+
+
+---- model class and pixel normalisation buffers (1.3)
+class HyCoCLIP
+pixel_mean [0.48500001430511475, 0.4560000002384186, 0.4059999883174896]  pixel_std [0.2290000021457672, 0.2240000069141388, 0.22499999403953552]
+
+---- image encoder (2.1)
+type timm.models.vision_transformer.VisionTransformer  embed_dim 384  depth 12  heads 12  patch (16, 16)  global_pool 'token'  cls_token True  reg_tokens 0  num_classes 0  head Identity
+pos_embed shape (1, 197, 384) requires_grad False  cls row all zero True
+norm layers [('torch.nn.modules.normalization.LayerNorm', 1e-05)]
+dropout modules [('attn_drop', 0.0), ('drop1', 0.0), ('drop2', 0.0), ('head_drop', 0.0), ('pos_drop', 0.0), ('proj_drop', 0.0)]  drop_path modules ['Identity']  ls1 Identity  qkv bias True  act GELU
+pretrained_cfg 'vit_small_patch16_224'
+
+---- text encoder (2.2)
+layers 12  width 512  heads 8  mlp 2048  gelu approximate 'none'  attn dropout 0.0  context 77  vocab 49408  posit_embed learnable True
+ln eps [1e-05]  ln_final LayerNorm  causal mask = strict upper triangle: True
+
+---- projections (2.3)
+visual_proj (512, 384) bias None  textual_proj (512, 512) bias None
+
+---- init statistics (2.6)
+  textual.token_embed.weight                    mean +0.00000 std 0.02000  (target std 0.02000)
+  textual.posit_embed                           mean +0.00004 std 0.01007  (target std 0.01000)
+  textual.resblocks.0.attn.in_proj_weight       mean -0.00003 std 0.04422  (target std 0.04419)
+  textual.resblocks.0.attn.out_proj.weight      mean +0.00000 std 0.00902  (target std 0.00902)
+  textual.resblocks.0.mlp.c_fc.weight           mean -0.00002 std 0.03126  (target std 0.03125)
+  textual.resblocks.0.mlp.c_proj.weight         mean +0.00000 std 0.00902  (target std 0.00902)
+  textual.resblocks.0.attn.in_proj_bias         mean +0.00000 std 0.00000  (target std 0.00000)
+  textual.resblocks.0.mlp.c_fc.bias             mean -0.00025 std 0.02582
+  visual_proj.weight                            mean +0.00009 std 0.05088  (target std 0.05103)
+  textual_proj.weight                           mean -0.00008 std 0.04422  (target std 0.04419)
+  visual.cls_token                              mean -0.00000 std 0.00000  (target std 0.00000)
+  visual.patch_embed.proj.weight                mean +0.00001 std 0.02084
+  visual.blocks.0.attn.qkv.weight               mean -0.00002 std 0.01998  (target std 0.02000)
+  visual.blocks.0.attn.qkv.bias                 mean +0.00000 std 0.00000  (target std 0.00000)
+  visual.blocks.0.mlp.fc1.weight                mean +0.00001 std 0.01998  (target std 0.02000)
+  visual.blocks.0.norm1.weight                  mean +1.00000 std 0.00000
+
+---- learnable scalars (2.5): raw value -> value used by forward
+  logit_scale     raw +2.659260  exp 14.285714  requires_grad True
+  curv            raw +0.000000  exp 1.000000  requires_grad True
+  visual_alpha    raw -3.119162  exp 0.044194  requires_grad True
+  textual_alpha   raw -3.119162  exp 0.044194  requires_grad True
+  curv clamp (log) {'max': 2.302585092994046, 'min': -2.3025850929940455} -> [0.100, 10.000]  entail_weight 0.2
+  logit_scale clamp max 4.6052 -> 100.0030; alphas clamp max 0 -> 1.0 (MERU family)
+
+---- optimizer and parameter groups (3.1-3.4)
+AdamW  defaults lr 0.0005 betas (0.9, 0.98) eps 1e-08 wd 0.2 amsgrad False
+  group 0: weight_decay 0.2  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  102 params, 85,072,768 elements
+      visual.cls_token
+      visual.patch_embed.proj.weight
+      visual.blocks.0.attn.qkv.weight
+      visual.blocks.0.attn.proj.weight
+      visual.blocks.0.mlp.fc1.weight
+      visual.blocks.0.mlp.fc2.weight
+      visual.blocks.1.attn.qkv.weight
+      visual.blocks.1.attn.proj.weight
+      visual.blocks.1.mlp.fc1.weight
+      visual.blocks.1.mlp.fc2.weight
+      visual.blocks.2.attn.qkv.weight
+      visual.blocks.2.attn.proj.weight
+      visual.blocks.2.mlp.fc1.weight
+      visual.blocks.2.mlp.fc2.weight
+      visual.blocks.3.attn.qkv.weight
+      visual.blocks.3.attn.proj.weight
+      visual.blocks.3.mlp.fc1.weight
+      visual.blocks.3.mlp.fc2.weight
+      visual.blocks.4.attn.qkv.weight
+      visual.blocks.4.attn.proj.weight
+      visual.blocks.4.mlp.fc1.weight
+      visual.blocks.4.mlp.fc2.weight
+      visual.blocks.5.attn.qkv.weight
+      visual.blocks.5.attn.proj.weight
+      visual.blocks.5.mlp.fc1.weight
+      visual.blocks.5.mlp.fc2.weight
+      visual.blocks.6.attn.qkv.weight
+      visual.blocks.6.attn.proj.weight
+      visual.blocks.6.mlp.fc1.weight
+      visual.blocks.6.mlp.fc2.weight
+      visual.blocks.7.attn.qkv.weight
+      visual.blocks.7.attn.proj.weight
+      visual.blocks.7.mlp.fc1.weight
+      visual.blocks.7.mlp.fc2.weight
+      visual.blocks.8.attn.qkv.weight
+      visual.blocks.8.attn.proj.weight
+      visual.blocks.8.mlp.fc1.weight
+      visual.blocks.8.mlp.fc2.weight
+      visual.blocks.9.attn.qkv.weight
+      visual.blocks.9.attn.proj.weight
+      visual.blocks.9.mlp.fc1.weight
+      visual.blocks.9.mlp.fc2.weight
+      visual.blocks.10.attn.qkv.weight
+      visual.blocks.10.attn.proj.weight
+      visual.blocks.10.mlp.fc1.weight
+      visual.blocks.10.mlp.fc2.weight
+      visual.blocks.11.attn.qkv.weight
+      visual.blocks.11.attn.proj.weight
+      visual.blocks.11.mlp.fc1.weight
+      visual.blocks.11.mlp.fc2.weight
+      textual.posit_embed
+      textual.token_embed.weight
+      textual.resblocks.0.attn.in_proj_weight
+      textual.resblocks.0.attn.out_proj.weight
+      textual.resblocks.0.mlp.c_fc.weight
+      textual.resblocks.0.mlp.c_proj.weight
+      textual.resblocks.1.attn.in_proj_weight
+      textual.resblocks.1.attn.out_proj.weight
+      textual.resblocks.1.mlp.c_fc.weight
+      textual.resblocks.1.mlp.c_proj.weight
+      textual.resblocks.2.attn.in_proj_weight
+      textual.resblocks.2.attn.out_proj.weight
+      textual.resblocks.2.mlp.c_fc.weight
+      textual.resblocks.2.mlp.c_proj.weight
+      textual.resblocks.3.attn.in_proj_weight
+      textual.resblocks.3.attn.out_proj.weight
+      textual.resblocks.3.mlp.c_fc.weight
+      textual.resblocks.3.mlp.c_proj.weight
+      textual.resblocks.4.attn.in_proj_weight
+      textual.resblocks.4.attn.out_proj.weight
+      textual.resblocks.4.mlp.c_fc.weight
+      textual.resblocks.4.mlp.c_proj.weight
+      textual.resblocks.5.attn.in_proj_weight
+      textual.resblocks.5.attn.out_proj.weight
+      textual.resblocks.5.mlp.c_fc.weight
+      textual.resblocks.5.mlp.c_proj.weight
+      textual.resblocks.6.attn.in_proj_weight
+      textual.resblocks.6.attn.out_proj.weight
+      textual.resblocks.6.mlp.c_fc.weight
+      textual.resblocks.6.mlp.c_proj.weight
+      textual.resblocks.7.attn.in_proj_weight
+      textual.resblocks.7.attn.out_proj.weight
+      textual.resblocks.7.mlp.c_fc.weight
+      textual.resblocks.7.mlp.c_proj.weight
+      textual.resblocks.8.attn.in_proj_weight
+      textual.resblocks.8.attn.out_proj.weight
+      textual.resblocks.8.mlp.c_fc.weight
+      textual.resblocks.8.mlp.c_proj.weight
+      textual.resblocks.9.attn.in_proj_weight
+      textual.resblocks.9.attn.out_proj.weight
+      textual.resblocks.9.mlp.c_fc.weight
+      textual.resblocks.9.mlp.c_proj.weight
+      textual.resblocks.10.attn.in_proj_weight
+      textual.resblocks.10.attn.out_proj.weight
+      textual.resblocks.10.mlp.c_fc.weight
+      textual.resblocks.10.mlp.c_proj.weight
+      textual.resblocks.11.attn.in_proj_weight
+      textual.resblocks.11.attn.out_proj.weight
+      textual.resblocks.11.mlp.c_fc.weight
+      textual.resblocks.11.mlp.c_proj.weight
+      visual_proj.weight
+      textual_proj.weight
+  group 1: weight_decay 0.2  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  197 params, 141,952 elements
+      visual.patch_embed.proj.bias
+      visual.blocks.0.norm1.weight
+      visual.blocks.0.norm1.bias
+      visual.blocks.0.attn.qkv.bias
+      visual.blocks.0.attn.proj.bias
+      visual.blocks.0.norm2.weight
+      visual.blocks.0.norm2.bias
+      visual.blocks.0.mlp.fc1.bias
+      visual.blocks.0.mlp.fc2.bias
+      visual.blocks.1.norm1.weight
+      visual.blocks.1.norm1.bias
+      visual.blocks.1.attn.qkv.bias
+      visual.blocks.1.attn.proj.bias
+      visual.blocks.1.norm2.weight
+      visual.blocks.1.norm2.bias
+      visual.blocks.1.mlp.fc1.bias
+      visual.blocks.1.mlp.fc2.bias
+      visual.blocks.2.norm1.weight
+      visual.blocks.2.norm1.bias
+      visual.blocks.2.attn.qkv.bias
+      visual.blocks.2.attn.proj.bias
+      visual.blocks.2.norm2.weight
+      visual.blocks.2.norm2.bias
+      visual.blocks.2.mlp.fc1.bias
+      visual.blocks.2.mlp.fc2.bias
+      visual.blocks.3.norm1.weight
+      visual.blocks.3.norm1.bias
+      visual.blocks.3.attn.qkv.bias
+      visual.blocks.3.attn.proj.bias
+      visual.blocks.3.norm2.weight
+      visual.blocks.3.norm2.bias
+      visual.blocks.3.mlp.fc1.bias
+      visual.blocks.3.mlp.fc2.bias
+      visual.blocks.4.norm1.weight
+      visual.blocks.4.norm1.bias
+      visual.blocks.4.attn.qkv.bias
+      visual.blocks.4.attn.proj.bias
+      visual.blocks.4.norm2.weight
+      visual.blocks.4.norm2.bias
+      visual.blocks.4.mlp.fc1.bias
+      visual.blocks.4.mlp.fc2.bias
+      visual.blocks.5.norm1.weight
+      visual.blocks.5.norm1.bias
+      visual.blocks.5.attn.qkv.bias
+      visual.blocks.5.attn.proj.bias
+      visual.blocks.5.norm2.weight
+      visual.blocks.5.norm2.bias
+      visual.blocks.5.mlp.fc1.bias
+      visual.blocks.5.mlp.fc2.bias
+      visual.blocks.6.norm1.weight
+      visual.blocks.6.norm1.bias
+      visual.blocks.6.attn.qkv.bias
+      visual.blocks.6.attn.proj.bias
+      visual.blocks.6.norm2.weight
+      visual.blocks.6.norm2.bias
+      visual.blocks.6.mlp.fc1.bias
+      visual.blocks.6.mlp.fc2.bias
+      visual.blocks.7.norm1.weight
+      visual.blocks.7.norm1.bias
+      visual.blocks.7.attn.qkv.bias
+      visual.blocks.7.attn.proj.bias
+      visual.blocks.7.norm2.weight
+      visual.blocks.7.norm2.bias
+      visual.blocks.7.mlp.fc1.bias
+      visual.blocks.7.mlp.fc2.bias
+      visual.blocks.8.norm1.weight
+      visual.blocks.8.norm1.bias
+      visual.blocks.8.attn.qkv.bias
+      visual.blocks.8.attn.proj.bias
+      visual.blocks.8.norm2.weight
+      visual.blocks.8.norm2.bias
+      visual.blocks.8.mlp.fc1.bias
+      visual.blocks.8.mlp.fc2.bias
+      visual.blocks.9.norm1.weight
+      visual.blocks.9.norm1.bias
+      visual.blocks.9.attn.qkv.bias
+      visual.blocks.9.attn.proj.bias
+      visual.blocks.9.norm2.weight
+      visual.blocks.9.norm2.bias
+      visual.blocks.9.mlp.fc1.bias
+      visual.blocks.9.mlp.fc2.bias
+      visual.blocks.10.norm1.weight
+      visual.blocks.10.norm1.bias
+      visual.blocks.10.attn.qkv.bias
+      visual.blocks.10.attn.proj.bias
+      visual.blocks.10.norm2.weight
+      visual.blocks.10.norm2.bias
+      visual.blocks.10.mlp.fc1.bias
+      visual.blocks.10.mlp.fc2.bias
+      visual.blocks.11.norm1.weight
+      visual.blocks.11.norm1.bias
+      visual.blocks.11.attn.qkv.bias
+      visual.blocks.11.attn.proj.bias
+      visual.blocks.11.norm2.weight
+      visual.blocks.11.norm2.bias
+      visual.blocks.11.mlp.fc1.bias
+      visual.blocks.11.mlp.fc2.bias
+      visual.norm.weight
+      visual.norm.bias
+      textual.resblocks.0.attn.in_proj_bias
+      textual.resblocks.0.attn.out_proj.bias
+      textual.resblocks.0.ln_1.weight
+      textual.resblocks.0.ln_1.bias
+      textual.resblocks.0.mlp.c_fc.bias
+      textual.resblocks.0.mlp.c_proj.bias
+      textual.resblocks.0.ln_2.weight
+      textual.resblocks.0.ln_2.bias
+      textual.resblocks.1.attn.in_proj_bias
+      textual.resblocks.1.attn.out_proj.bias
+      textual.resblocks.1.ln_1.weight
+      textual.resblocks.1.ln_1.bias
+      textual.resblocks.1.mlp.c_fc.bias
+      textual.resblocks.1.mlp.c_proj.bias
+      textual.resblocks.1.ln_2.weight
+      textual.resblocks.1.ln_2.bias
+      textual.resblocks.2.attn.in_proj_bias
+      textual.resblocks.2.attn.out_proj.bias
+      textual.resblocks.2.ln_1.weight
+      textual.resblocks.2.ln_1.bias
+      textual.resblocks.2.mlp.c_fc.bias
+      textual.resblocks.2.mlp.c_proj.bias
+      textual.resblocks.2.ln_2.weight
+      textual.resblocks.2.ln_2.bias
+      textual.resblocks.3.attn.in_proj_bias
+      textual.resblocks.3.attn.out_proj.bias
+      textual.resblocks.3.ln_1.weight
+      textual.resblocks.3.ln_1.bias
+      textual.resblocks.3.mlp.c_fc.bias
+      textual.resblocks.3.mlp.c_proj.bias
+      textual.resblocks.3.ln_2.weight
+      textual.resblocks.3.ln_2.bias
+      textual.resblocks.4.attn.in_proj_bias
+      textual.resblocks.4.attn.out_proj.bias
+      textual.resblocks.4.ln_1.weight
+      textual.resblocks.4.ln_1.bias
+      textual.resblocks.4.mlp.c_fc.bias
+      textual.resblocks.4.mlp.c_proj.bias
+      textual.resblocks.4.ln_2.weight
+      textual.resblocks.4.ln_2.bias
+      textual.resblocks.5.attn.in_proj_bias
+      textual.resblocks.5.attn.out_proj.bias
+      textual.resblocks.5.ln_1.weight
+      textual.resblocks.5.ln_1.bias
+      textual.resblocks.5.mlp.c_fc.bias
+      textual.resblocks.5.mlp.c_proj.bias
+      textual.resblocks.5.ln_2.weight
+      textual.resblocks.5.ln_2.bias
+      textual.resblocks.6.attn.in_proj_bias
+      textual.resblocks.6.attn.out_proj.bias
+      textual.resblocks.6.ln_1.weight
+      textual.resblocks.6.ln_1.bias
+      textual.resblocks.6.mlp.c_fc.bias
+      textual.resblocks.6.mlp.c_proj.bias
+      textual.resblocks.6.ln_2.weight
+      textual.resblocks.6.ln_2.bias
+      textual.resblocks.7.attn.in_proj_bias
+      textual.resblocks.7.attn.out_proj.bias
+      textual.resblocks.7.ln_1.weight
+      textual.resblocks.7.ln_1.bias
+      textual.resblocks.7.mlp.c_fc.bias
+      textual.resblocks.7.mlp.c_proj.bias
+      textual.resblocks.7.ln_2.weight
+      textual.resblocks.7.ln_2.bias
+      textual.resblocks.8.attn.in_proj_bias
+      textual.resblocks.8.attn.out_proj.bias
+      textual.resblocks.8.ln_1.weight
+      textual.resblocks.8.ln_1.bias
+      textual.resblocks.8.mlp.c_fc.bias
+      textual.resblocks.8.mlp.c_proj.bias
+      textual.resblocks.8.ln_2.weight
+      textual.resblocks.8.ln_2.bias
+      textual.resblocks.9.attn.in_proj_bias
+      textual.resblocks.9.attn.out_proj.bias
+      textual.resblocks.9.ln_1.weight
+      textual.resblocks.9.ln_1.bias
+      textual.resblocks.9.mlp.c_fc.bias
+      textual.resblocks.9.mlp.c_proj.bias
+      textual.resblocks.9.ln_2.weight
+      textual.resblocks.9.ln_2.bias
+      textual.resblocks.10.attn.in_proj_bias
+      textual.resblocks.10.attn.out_proj.bias
+      textual.resblocks.10.ln_1.weight
+      textual.resblocks.10.ln_1.bias
+      textual.resblocks.10.mlp.c_fc.bias
+      textual.resblocks.10.mlp.c_proj.bias
+      textual.resblocks.10.ln_2.weight
+      textual.resblocks.10.ln_2.bias
+      textual.resblocks.11.attn.in_proj_bias
+      textual.resblocks.11.attn.out_proj.bias
+      textual.resblocks.11.ln_1.weight
+      textual.resblocks.11.ln_1.bias
+      textual.resblocks.11.mlp.c_fc.bias
+      textual.resblocks.11.mlp.c_proj.bias
+      textual.resblocks.11.ln_2.weight
+      textual.resblocks.11.ln_2.bias
+      textual.ln_final.weight
+      textual.ln_final.bias
+  group 2: weight_decay 0.0  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  4 params, 4 elements
+      logit_scale
+      curv
+      visual_alpha
+      textual_alpha
+  every trainable param in exactly one group: True; not trained (requires_grad=False): ['visual.pos_embed']
+
+---- LR at optimizer.step() k (3.5); scheduler stepped once per iteration as in train.py:189
+LinearWarmupCosineDecayLR total_steps 500000 warmup_steps 4000
+  step      1: lr 0  (distinct across groups: 1)
+  step      2: lr 1.25e-07  (distinct across groups: 1)
+  step   4000: lr 0.000499875  (distinct across groups: 1)
+  step   4001: lr 0.0005  (distinct across groups: 1)
+  step 250000: lr 0.000253168  (distinct across groups: 1)
+  step 500000: lr 5.01472e-15  (distinct across groups: 1)
+
+====================================================================================================
+configs/train_hycoclip_vit_b.py
+====================================================================================================
+
+---- resolved config (model, optim, train)
+model:
+  _target_: hycoclip.models.HyCoCLIP
+  visual:
+    _target_: hycoclip.encoders.image_encoders.build_timm_vit
+    arch: vit_base_patch16_224
+    global_pool: token
+    use_sincos2d_pos: true
+  textual:
+    _target_: hycoclip.encoders.text_encoders.TransformerTextEncoder
+    arch: L12_W512
+    vocab_size: 49408
+    context_length: 77
+  embed_dim: 512
+  curv_init: 1.0
+  learn_curv: true
+  entail_weight: 0.2
+  use_boxes: true
+optim:
+  optimizer:
+    _target_: torch.optim.adamw.AdamW
+    params:
+      _target_: hycoclip.optim.set_weight_decay_per_param
+      weight_decay: 0.2
+      gain_bias_decay: 0.0
+      exclude_params:
+      - logit_scale
+      - visual_alpha
+      - textual_alpha
+      - curv
+    lr: 0.0005
+    betas:
+    - 0.9
+    - 0.98
+    weight_decay: 0.2
+  lr_scheduler:
+    _target_: hycoclip.optim.LinearWarmupCosineDecayLR
+    total_steps: 500000
+    warmup_steps: 4000
+train:
+  seed: 0
+  amp: true
+  amp_dtype: bfloat16
+  total_batch_size: 768
+  num_iterations: 500000
+  cudnn_benchmark: true
+  cudnn_deterministic: false
+  num_workers: 4
+  ddp:
+    broadcast_buffers: false
+    static_graph: true
+  ddp_fp16_compression: true
+
+
+---- model class and pixel normalisation buffers (1.3)
+class HyCoCLIP
+pixel_mean [0.48500001430511475, 0.4560000002384186, 0.4059999883174896]  pixel_std [0.2290000021457672, 0.2240000069141388, 0.22499999403953552]
+
+---- image encoder (2.1)
+type timm.models.vision_transformer.VisionTransformer  embed_dim 768  depth 12  heads 12  patch (16, 16)  global_pool 'token'  cls_token True  reg_tokens 0  num_classes 0  head Identity
+pos_embed shape (1, 197, 768) requires_grad False  cls row all zero True
+norm layers [('torch.nn.modules.normalization.LayerNorm', 1e-05)]
+dropout modules [('attn_drop', 0.0), ('drop1', 0.0), ('drop2', 0.0), ('head_drop', 0.0), ('pos_drop', 0.0), ('proj_drop', 0.0)]  drop_path modules ['Identity']  ls1 Identity  qkv bias True  act GELU
+pretrained_cfg 'vit_base_patch16_224'
+
+---- text encoder (2.2)
+layers 12  width 512  heads 8  mlp 2048  gelu approximate 'none'  attn dropout 0.0  context 77  vocab 49408  posit_embed learnable True
+ln eps [1e-05]  ln_final LayerNorm  causal mask = strict upper triangle: True
+
+---- projections (2.3)
+visual_proj (512, 768) bias None  textual_proj (512, 512) bias None
+
+---- init statistics (2.6)
+  textual.token_embed.weight                    mean -0.00000 std 0.02000  (target std 0.02000)
+  textual.posit_embed                           mean -0.00002 std 0.01008  (target std 0.01000)
+  textual.resblocks.0.attn.in_proj_weight       mean -0.00003 std 0.04415  (target std 0.04419)
+  textual.resblocks.0.attn.out_proj.weight      mean -0.00003 std 0.00902  (target std 0.00902)
+  textual.resblocks.0.mlp.c_fc.weight           mean +0.00002 std 0.03124  (target std 0.03125)
+  textual.resblocks.0.mlp.c_proj.weight         mean -0.00002 std 0.00903  (target std 0.00902)
+  textual.resblocks.0.attn.in_proj_bias         mean +0.00000 std 0.00000  (target std 0.00000)
+  textual.resblocks.0.mlp.c_fc.bias             mean +0.00029 std 0.02532
+  visual_proj.weight                            mean -0.00001 std 0.03611  (target std 0.03608)
+  textual_proj.weight                           mean -0.00005 std 0.04425  (target std 0.04419)
+  visual.cls_token                              mean -0.00000 std 0.00000  (target std 0.00000)
+  visual.patch_embed.proj.weight                mean +0.00003 std 0.02083
+  visual.blocks.0.attn.qkv.weight               mean +0.00001 std 0.01999  (target std 0.02000)
+  visual.blocks.0.attn.qkv.bias                 mean +0.00000 std 0.00000  (target std 0.00000)
+  visual.blocks.0.mlp.fc1.weight                mean -0.00001 std 0.02000  (target std 0.02000)
+  visual.blocks.0.norm1.weight                  mean +1.00000 std 0.00000
+
+---- learnable scalars (2.5): raw value -> value used by forward
+  logit_scale     raw +2.659260  exp 14.285714  requires_grad True
+  curv            raw +0.000000  exp 1.000000  requires_grad True
+  visual_alpha    raw -3.119162  exp 0.044194  requires_grad True
+  textual_alpha   raw -3.119162  exp 0.044194  requires_grad True
+  curv clamp (log) {'max': 2.302585092994046, 'min': -2.3025850929940455} -> [0.100, 10.000]  entail_weight 0.2
+  logit_scale clamp max 4.6052 -> 100.0030; alphas clamp max 0 -> 1.0 (MERU family)
+
+---- optimizer and parameter groups (3.1-3.4)
+AdamW  defaults lr 0.0005 betas (0.9, 0.98) eps 1e-08 wd 0.2 amsgrad False
+  group 0: weight_decay 0.2  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  102 params, 149,265,664 elements
+      visual.cls_token
+      visual.patch_embed.proj.weight
+      visual.blocks.0.attn.qkv.weight
+      visual.blocks.0.attn.proj.weight
+      visual.blocks.0.mlp.fc1.weight
+      visual.blocks.0.mlp.fc2.weight
+      visual.blocks.1.attn.qkv.weight
+      visual.blocks.1.attn.proj.weight
+      visual.blocks.1.mlp.fc1.weight
+      visual.blocks.1.mlp.fc2.weight
+      visual.blocks.2.attn.qkv.weight
+      visual.blocks.2.attn.proj.weight
+      visual.blocks.2.mlp.fc1.weight
+      visual.blocks.2.mlp.fc2.weight
+      visual.blocks.3.attn.qkv.weight
+      visual.blocks.3.attn.proj.weight
+      visual.blocks.3.mlp.fc1.weight
+      visual.blocks.3.mlp.fc2.weight
+      visual.blocks.4.attn.qkv.weight
+      visual.blocks.4.attn.proj.weight
+      visual.blocks.4.mlp.fc1.weight
+      visual.blocks.4.mlp.fc2.weight
+      visual.blocks.5.attn.qkv.weight
+      visual.blocks.5.attn.proj.weight
+      visual.blocks.5.mlp.fc1.weight
+      visual.blocks.5.mlp.fc2.weight
+      visual.blocks.6.attn.qkv.weight
+      visual.blocks.6.attn.proj.weight
+      visual.blocks.6.mlp.fc1.weight
+      visual.blocks.6.mlp.fc2.weight
+      visual.blocks.7.attn.qkv.weight
+      visual.blocks.7.attn.proj.weight
+      visual.blocks.7.mlp.fc1.weight
+      visual.blocks.7.mlp.fc2.weight
+      visual.blocks.8.attn.qkv.weight
+      visual.blocks.8.attn.proj.weight
+      visual.blocks.8.mlp.fc1.weight
+      visual.blocks.8.mlp.fc2.weight
+      visual.blocks.9.attn.qkv.weight
+      visual.blocks.9.attn.proj.weight
+      visual.blocks.9.mlp.fc1.weight
+      visual.blocks.9.mlp.fc2.weight
+      visual.blocks.10.attn.qkv.weight
+      visual.blocks.10.attn.proj.weight
+      visual.blocks.10.mlp.fc1.weight
+      visual.blocks.10.mlp.fc2.weight
+      visual.blocks.11.attn.qkv.weight
+      visual.blocks.11.attn.proj.weight
+      visual.blocks.11.mlp.fc1.weight
+      visual.blocks.11.mlp.fc2.weight
+      textual.posit_embed
+      textual.token_embed.weight
+      textual.resblocks.0.attn.in_proj_weight
+      textual.resblocks.0.attn.out_proj.weight
+      textual.resblocks.0.mlp.c_fc.weight
+      textual.resblocks.0.mlp.c_proj.weight
+      textual.resblocks.1.attn.in_proj_weight
+      textual.resblocks.1.attn.out_proj.weight
+      textual.resblocks.1.mlp.c_fc.weight
+      textual.resblocks.1.mlp.c_proj.weight
+      textual.resblocks.2.attn.in_proj_weight
+      textual.resblocks.2.attn.out_proj.weight
+      textual.resblocks.2.mlp.c_fc.weight
+      textual.resblocks.2.mlp.c_proj.weight
+      textual.resblocks.3.attn.in_proj_weight
+      textual.resblocks.3.attn.out_proj.weight
+      textual.resblocks.3.mlp.c_fc.weight
+      textual.resblocks.3.mlp.c_proj.weight
+      textual.resblocks.4.attn.in_proj_weight
+      textual.resblocks.4.attn.out_proj.weight
+      textual.resblocks.4.mlp.c_fc.weight
+      textual.resblocks.4.mlp.c_proj.weight
+      textual.resblocks.5.attn.in_proj_weight
+      textual.resblocks.5.attn.out_proj.weight
+      textual.resblocks.5.mlp.c_fc.weight
+      textual.resblocks.5.mlp.c_proj.weight
+      textual.resblocks.6.attn.in_proj_weight
+      textual.resblocks.6.attn.out_proj.weight
+      textual.resblocks.6.mlp.c_fc.weight
+      textual.resblocks.6.mlp.c_proj.weight
+      textual.resblocks.7.attn.in_proj_weight
+      textual.resblocks.7.attn.out_proj.weight
+      textual.resblocks.7.mlp.c_fc.weight
+      textual.resblocks.7.mlp.c_proj.weight
+      textual.resblocks.8.attn.in_proj_weight
+      textual.resblocks.8.attn.out_proj.weight
+      textual.resblocks.8.mlp.c_fc.weight
+      textual.resblocks.8.mlp.c_proj.weight
+      textual.resblocks.9.attn.in_proj_weight
+      textual.resblocks.9.attn.out_proj.weight
+      textual.resblocks.9.mlp.c_fc.weight
+      textual.resblocks.9.mlp.c_proj.weight
+      textual.resblocks.10.attn.in_proj_weight
+      textual.resblocks.10.attn.out_proj.weight
+      textual.resblocks.10.mlp.c_fc.weight
+      textual.resblocks.10.mlp.c_proj.weight
+      textual.resblocks.11.attn.in_proj_weight
+      textual.resblocks.11.attn.out_proj.weight
+      textual.resblocks.11.mlp.c_fc.weight
+      textual.resblocks.11.mlp.c_proj.weight
+      visual_proj.weight
+      textual_proj.weight
+  group 1: weight_decay 0.2  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  197 params, 203,008 elements
+      visual.patch_embed.proj.bias
+      visual.blocks.0.norm1.weight
+      visual.blocks.0.norm1.bias
+      visual.blocks.0.attn.qkv.bias
+      visual.blocks.0.attn.proj.bias
+      visual.blocks.0.norm2.weight
+      visual.blocks.0.norm2.bias
+      visual.blocks.0.mlp.fc1.bias
+      visual.blocks.0.mlp.fc2.bias
+      visual.blocks.1.norm1.weight
+      visual.blocks.1.norm1.bias
+      visual.blocks.1.attn.qkv.bias
+      visual.blocks.1.attn.proj.bias
+      visual.blocks.1.norm2.weight
+      visual.blocks.1.norm2.bias
+      visual.blocks.1.mlp.fc1.bias
+      visual.blocks.1.mlp.fc2.bias
+      visual.blocks.2.norm1.weight
+      visual.blocks.2.norm1.bias
+      visual.blocks.2.attn.qkv.bias
+      visual.blocks.2.attn.proj.bias
+      visual.blocks.2.norm2.weight
+      visual.blocks.2.norm2.bias
+      visual.blocks.2.mlp.fc1.bias
+      visual.blocks.2.mlp.fc2.bias
+      visual.blocks.3.norm1.weight
+      visual.blocks.3.norm1.bias
+      visual.blocks.3.attn.qkv.bias
+      visual.blocks.3.attn.proj.bias
+      visual.blocks.3.norm2.weight
+      visual.blocks.3.norm2.bias
+      visual.blocks.3.mlp.fc1.bias
+      visual.blocks.3.mlp.fc2.bias
+      visual.blocks.4.norm1.weight
+      visual.blocks.4.norm1.bias
+      visual.blocks.4.attn.qkv.bias
+      visual.blocks.4.attn.proj.bias
+      visual.blocks.4.norm2.weight
+      visual.blocks.4.norm2.bias
+      visual.blocks.4.mlp.fc1.bias
+      visual.blocks.4.mlp.fc2.bias
+      visual.blocks.5.norm1.weight
+      visual.blocks.5.norm1.bias
+      visual.blocks.5.attn.qkv.bias
+      visual.blocks.5.attn.proj.bias
+      visual.blocks.5.norm2.weight
+      visual.blocks.5.norm2.bias
+      visual.blocks.5.mlp.fc1.bias
+      visual.blocks.5.mlp.fc2.bias
+      visual.blocks.6.norm1.weight
+      visual.blocks.6.norm1.bias
+      visual.blocks.6.attn.qkv.bias
+      visual.blocks.6.attn.proj.bias
+      visual.blocks.6.norm2.weight
+      visual.blocks.6.norm2.bias
+      visual.blocks.6.mlp.fc1.bias
+      visual.blocks.6.mlp.fc2.bias
+      visual.blocks.7.norm1.weight
+      visual.blocks.7.norm1.bias
+      visual.blocks.7.attn.qkv.bias
+      visual.blocks.7.attn.proj.bias
+      visual.blocks.7.norm2.weight
+      visual.blocks.7.norm2.bias
+      visual.blocks.7.mlp.fc1.bias
+      visual.blocks.7.mlp.fc2.bias
+      visual.blocks.8.norm1.weight
+      visual.blocks.8.norm1.bias
+      visual.blocks.8.attn.qkv.bias
+      visual.blocks.8.attn.proj.bias
+      visual.blocks.8.norm2.weight
+      visual.blocks.8.norm2.bias
+      visual.blocks.8.mlp.fc1.bias
+      visual.blocks.8.mlp.fc2.bias
+      visual.blocks.9.norm1.weight
+      visual.blocks.9.norm1.bias
+      visual.blocks.9.attn.qkv.bias
+      visual.blocks.9.attn.proj.bias
+      visual.blocks.9.norm2.weight
+      visual.blocks.9.norm2.bias
+      visual.blocks.9.mlp.fc1.bias
+      visual.blocks.9.mlp.fc2.bias
+      visual.blocks.10.norm1.weight
+      visual.blocks.10.norm1.bias
+      visual.blocks.10.attn.qkv.bias
+      visual.blocks.10.attn.proj.bias
+      visual.blocks.10.norm2.weight
+      visual.blocks.10.norm2.bias
+      visual.blocks.10.mlp.fc1.bias
+      visual.blocks.10.mlp.fc2.bias
+      visual.blocks.11.norm1.weight
+      visual.blocks.11.norm1.bias
+      visual.blocks.11.attn.qkv.bias
+      visual.blocks.11.attn.proj.bias
+      visual.blocks.11.norm2.weight
+      visual.blocks.11.norm2.bias
+      visual.blocks.11.mlp.fc1.bias
+      visual.blocks.11.mlp.fc2.bias
+      visual.norm.weight
+      visual.norm.bias
+      textual.resblocks.0.attn.in_proj_bias
+      textual.resblocks.0.attn.out_proj.bias
+      textual.resblocks.0.ln_1.weight
+      textual.resblocks.0.ln_1.bias
+      textual.resblocks.0.mlp.c_fc.bias
+      textual.resblocks.0.mlp.c_proj.bias
+      textual.resblocks.0.ln_2.weight
+      textual.resblocks.0.ln_2.bias
+      textual.resblocks.1.attn.in_proj_bias
+      textual.resblocks.1.attn.out_proj.bias
+      textual.resblocks.1.ln_1.weight
+      textual.resblocks.1.ln_1.bias
+      textual.resblocks.1.mlp.c_fc.bias
+      textual.resblocks.1.mlp.c_proj.bias
+      textual.resblocks.1.ln_2.weight
+      textual.resblocks.1.ln_2.bias
+      textual.resblocks.2.attn.in_proj_bias
+      textual.resblocks.2.attn.out_proj.bias
+      textual.resblocks.2.ln_1.weight
+      textual.resblocks.2.ln_1.bias
+      textual.resblocks.2.mlp.c_fc.bias
+      textual.resblocks.2.mlp.c_proj.bias
+      textual.resblocks.2.ln_2.weight
+      textual.resblocks.2.ln_2.bias
+      textual.resblocks.3.attn.in_proj_bias
+      textual.resblocks.3.attn.out_proj.bias
+      textual.resblocks.3.ln_1.weight
+      textual.resblocks.3.ln_1.bias
+      textual.resblocks.3.mlp.c_fc.bias
+      textual.resblocks.3.mlp.c_proj.bias
+      textual.resblocks.3.ln_2.weight
+      textual.resblocks.3.ln_2.bias
+      textual.resblocks.4.attn.in_proj_bias
+      textual.resblocks.4.attn.out_proj.bias
+      textual.resblocks.4.ln_1.weight
+      textual.resblocks.4.ln_1.bias
+      textual.resblocks.4.mlp.c_fc.bias
+      textual.resblocks.4.mlp.c_proj.bias
+      textual.resblocks.4.ln_2.weight
+      textual.resblocks.4.ln_2.bias
+      textual.resblocks.5.attn.in_proj_bias
+      textual.resblocks.5.attn.out_proj.bias
+      textual.resblocks.5.ln_1.weight
+      textual.resblocks.5.ln_1.bias
+      textual.resblocks.5.mlp.c_fc.bias
+      textual.resblocks.5.mlp.c_proj.bias
+      textual.resblocks.5.ln_2.weight
+      textual.resblocks.5.ln_2.bias
+      textual.resblocks.6.attn.in_proj_bias
+      textual.resblocks.6.attn.out_proj.bias
+      textual.resblocks.6.ln_1.weight
+      textual.resblocks.6.ln_1.bias
+      textual.resblocks.6.mlp.c_fc.bias
+      textual.resblocks.6.mlp.c_proj.bias
+      textual.resblocks.6.ln_2.weight
+      textual.resblocks.6.ln_2.bias
+      textual.resblocks.7.attn.in_proj_bias
+      textual.resblocks.7.attn.out_proj.bias
+      textual.resblocks.7.ln_1.weight
+      textual.resblocks.7.ln_1.bias
+      textual.resblocks.7.mlp.c_fc.bias
+      textual.resblocks.7.mlp.c_proj.bias
+      textual.resblocks.7.ln_2.weight
+      textual.resblocks.7.ln_2.bias
+      textual.resblocks.8.attn.in_proj_bias
+      textual.resblocks.8.attn.out_proj.bias
+      textual.resblocks.8.ln_1.weight
+      textual.resblocks.8.ln_1.bias
+      textual.resblocks.8.mlp.c_fc.bias
+      textual.resblocks.8.mlp.c_proj.bias
+      textual.resblocks.8.ln_2.weight
+      textual.resblocks.8.ln_2.bias
+      textual.resblocks.9.attn.in_proj_bias
+      textual.resblocks.9.attn.out_proj.bias
+      textual.resblocks.9.ln_1.weight
+      textual.resblocks.9.ln_1.bias
+      textual.resblocks.9.mlp.c_fc.bias
+      textual.resblocks.9.mlp.c_proj.bias
+      textual.resblocks.9.ln_2.weight
+      textual.resblocks.9.ln_2.bias
+      textual.resblocks.10.attn.in_proj_bias
+      textual.resblocks.10.attn.out_proj.bias
+      textual.resblocks.10.ln_1.weight
+      textual.resblocks.10.ln_1.bias
+      textual.resblocks.10.mlp.c_fc.bias
+      textual.resblocks.10.mlp.c_proj.bias
+      textual.resblocks.10.ln_2.weight
+      textual.resblocks.10.ln_2.bias
+      textual.resblocks.11.attn.in_proj_bias
+      textual.resblocks.11.attn.out_proj.bias
+      textual.resblocks.11.ln_1.weight
+      textual.resblocks.11.ln_1.bias
+      textual.resblocks.11.mlp.c_fc.bias
+      textual.resblocks.11.mlp.c_proj.bias
+      textual.resblocks.11.ln_2.weight
+      textual.resblocks.11.ln_2.bias
+      textual.ln_final.weight
+      textual.ln_final.bias
+  group 2: weight_decay 0.0  lr 0.0005  betas (0.9, 0.98)  eps 1e-08  4 params, 4 elements
+      logit_scale
+      curv
+      visual_alpha
+      textual_alpha
+  every trainable param in exactly one group: True; not trained (requires_grad=False): ['visual.pos_embed']
+
+---- LR at optimizer.step() k (3.5); scheduler stepped once per iteration as in train.py:189
+LinearWarmupCosineDecayLR total_steps 500000 warmup_steps 4000
+  step      1: lr 0  (distinct across groups: 1)
+  step      2: lr 1.25e-07  (distinct across groups: 1)
+  step   4000: lr 0.000499875  (distinct across groups: 1)
+  step   4001: lr 0.0005  (distinct across groups: 1)
+  step 250000: lr 0.000253168  (distinct across groups: 1)
+  step 500000: lr 5.01472e-15  (distinct across groups: 1)
+
+====================================================================================================
+dataset config, overrides and seed propagation (1.1-1.4, 1.6, 5.1)
+====================================================================================================
+configs/train_clip_vit_s.py: dataset == hycoclip's: True  train == hycoclip's: True
+configs/train_clip_vit_b.py: dataset == hycoclip's: True  train == hycoclip's: True
+configs/train_meru_vit_s.py: dataset == hycoclip's: True  train == hycoclip's: True
+configs/train_meru_vit_b.py: dataset == hycoclip's: True  train == hycoclip's: True
+configs/train_hycoclip_vit_s.py: dataset == hycoclip's: True  train == hycoclip's: True
+configs/train_hycoclip_vit_b.py: dataset == hycoclip's: True  train == hycoclip's: True
+overrides ['dataset.tarfiles=[/restricteddata/hypeme/grit/grit-processed-031226/coyo_*/*.tar]', 'train.seed=7', 'train.ddp_fp16_compression=False']
+  dataset.tarfiles -> ['/restricteddata/hypeme/grit/grit-processed-031226/coyo_*/*.tar']  dataset.seed -> 7  train.seed -> 7  ddp_fp16_compression -> False
+  instantiated ImageTextWebDataset: seed 7  buffer_size 4000  infinite_stream True  tars found here 0
+  mapper transform: Compose(
+    RandomResizedCrop(size=(224, 224), scale=(0.5, 1.0), ratio=(0.75, 1.3333), interpolation=bicubic, antialias=True)
+    ToTensor()
+)
+  num_workers 4  total_batch_size 768  amp True  cudnn benchmark/deterministic True/False
+configs/train_clip_vit_s.py: train.amp_dtype -> bfloat16
+configs/train_clip_vit_b.py: train.amp_dtype -> bfloat16
+configs/train_meru_vit_s.py: train.amp_dtype -> bfloat16
+configs/train_meru_vit_b.py: train.amp_dtype -> bfloat16
+configs/train_hycoclip_vit_s.py: train.amp_dtype -> bfloat16
+configs/train_hycoclip_vit_b.py: train.amp_dtype -> bfloat16
+override train.amp_dtype=float16 -> 'float16'; scaler enabled as in train.py:133: True
+smoke overrides ['train.num_iterations=50', 'optim.lr_scheduler.total_steps=500000'] -> num_iterations 50, scheduler total_steps 500000 warmup_steps 4000
+
+====================================================================================================
+scripts/train.py:166 dispatch under DDP (world size > 1 wraps the model)
+====================================================================================================
+dispatch condition, scripts/train.py:166: isinstance(getattr(model, "module", model), HyCoCLIP)
+  configs/train_clip_vit_s.py: condition {'unwrapped': False, 'DDP-wrapped': False}; DDP-wrapped training forward -> forward OK, loss 0.7830
+  configs/train_meru_vit_s.py: condition {'unwrapped': False, 'DDP-wrapped': False}; DDP-wrapped training forward -> forward OK, loss 1.1578
+  configs/train_hycoclip_vit_s.py: condition {'unwrapped': True, 'DDP-wrapped': True}; DDP-wrapped training forward -> forward OK, loss 1.5253
+
+====================================================================================================
+checkpoint save/resume round trip (6.1), bf16 config, scaler as in train.py:133
+====================================================================================================
+resumed iteration 10000; scaler enabled False scale 1.0; model state equal True; AdamW exp_avg equal True; scheduler last_epoch 7 -> 7, lr 8.75e-07; pixel_mean [0.48500001430511475, 0.4560000002384186, 0.4059999883174896]
+
+TF32 state at the end (4.3): {'cuda.matmul.allow_tf32': False, 'cuda.matmul.fp32_precision': 'none', 'cudnn.allow_tf32': True, 'cudnn.conv.fp32_precision': 'tf32', 'float32_matmul_precision': 'highest'}

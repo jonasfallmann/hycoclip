@@ -85,6 +85,7 @@ optim = dict(
 train = dict(
     seed=0,
     amp=True,
+    amp_dtype="bfloat16",  # "bfloat16" (default) or "float16" (upstream fp16 recipe)
     total_batch_size=768,
     num_iterations=500000,
     cudnn_benchmark=True,

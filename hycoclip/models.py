@@ -158,8 +158,9 @@ class CLIPBaseline(nn.Module):
         _scale = self.logit_scale.exp()
 
         # Compute logits for image-text contrastive loss: cosine similarity.
-        image_logits = _scale * image_feats @ all_text_feats.T
-        text_logits = _scale * text_feats @ all_image_feats.T
+        with torch.autocast(self.device.type, dtype=torch.float32):
+            image_logits = _scale * image_feats @ all_text_feats.T
+            text_logits = _scale * text_feats @ all_image_feats.T
 
         # Compute cross entropy loss: we compute log probabilities and take the
         # diagonal elements as targets: image[i] should match text[i] in batch.
@@ -368,7 +369,7 @@ class HyCoCLIP(MERU):
         Args:
             use_boxes: Whether to use box images and texts for training.
         """
-        super().__init__(visual, textual, embed_dim, curv_init, learn_curv, entail_weight, pixel_mean, pixel_std)
+        super().__init__(visual, textual, embed_dim, curv_init, learn_curv, entail_weight, pixel_mean=pixel_mean, pixel_std=pixel_std)
         assert use_boxes, "HyCoCLIP requires box images and texts to function."
 
     def forward(

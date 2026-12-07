@@ -130,7 +130,7 @@ def main(_A: argparse.Namespace):
 
     optimizer = LazyFactory.build_optimizer(_C, model)
     scheduler = LazyFactory.build_lr_scheduler(_C, optimizer)
-    scaler = amp.GradScaler(enabled=_C.train.amp)
+    scaler = torch.amp.GradScaler("cuda", enabled=_C.train.amp and _C.train.amp_dtype == "float16")
 
     checkpoint_manager = CheckpointManager(
         _A.output_dir,
@@ -152,6 +152,7 @@ def main(_A: argparse.Namespace):
     # -------------------------------------------------------------------------
     #   TRAINING LOOP
     # -------------------------------------------------------------------------
+    amp_skipped_total = 0
     for iteration in range(start_iteration + 1, _C.train.num_iterations + 1):
         data_time = time.perf_counter()
         batch = next(dataloader_iter)
@@ -159,10 +160,10 @@ def main(_A: argparse.Namespace):
 
         timer.tic()
         optimizer.zero_grad()
-        with amp.autocast(enabled=_C.train.amp):
+        with torch.autocast("cuda", dtype={"bfloat16": torch.bfloat16, "float16": torch.float16}[_C.train.amp_dtype], enabled=_C.train.amp):
             # Get image and text (tokens) from batch and pass through model.
 
-            if isinstance(model, HyCoCLIP):
+            if isinstance(getattr(model, "module", model), HyCoCLIP):
                 tokens = tokenizer(batch["text"])
                 box_tokens = tokenizer(batch["box_text"])
                 output_dict = model(batch["image"].to(device),
@@ -176,8 +177,15 @@ def main(_A: argparse.Namespace):
             loss = output_dict["loss"]
 
         scaler.scale(loss).backward()
-        scaler.step(optimizer)
+        scaler.unscale_(optimizer)  # no-op when the scaler is disabled (bf16); in fp16, step() will not unscale again
+        grad_norm = torch.nn.utils.clip_grad_norm_(  # returns the norm, clips nothing
+            model.parameters(), max_norm=float("inf"),
+            error_if_nonfinite=not scaler.is_enabled(),  # bf16: a non-finite gradient stops the run instead of reaching AdamW
+        )
+        scale_before = scaler.get_scale()
+        scaler.step(optimizer)  # bf16: always optimizer.step(); fp16: skipped on overflow
         scaler.update()
+        amp_skipped_total += int(scaler.get_scale() < scale_before)  # stays 0 in bf16; in fp16 the scale only drops on a skipped step
         scheduler.step()
         timer.toc()
 
@@ -191,6 +199,10 @@ def main(_A: argparse.Namespace):
             log_str = f"{timer_stats} [GPU {dist.gpu_mem_usage()} MB]"
             for key, value in output_dict["logging"].items():
                 log_str += f" [{key} {value:.3f}]"
+            _m = getattr(model, "module", model)
+            extra = {"lr": scheduler.get_last_lr()[0], "grad_norm": grad_norm.item(), "amp_skipped_total": amp_skipped_total}
+            if hasattr(_m, "visual_alpha"): extra.update(visual_alpha=_m.visual_alpha.exp().item(), textual_alpha=_m.textual_alpha.exp().item())
+            for key, value in extra.items(): log_str += f" [{key} {value:.4g}]"
 
             logger.info(log_str)
 
@@ -199,6 +211,7 @@ def main(_A: argparse.Namespace):
                 tboard.add_scalar("amp_scale", scaler.get_scale(), iteration)
                 for name, _loss in output_dict["logging"].items():
                     tboard.add_scalar(f"train/{name}", _loss, iteration)
+                for name, value in extra.items(): tboard.add_scalar(f"train/{name}", value, iteration)
 
         # Save checkpoint to disk.
         if iteration % _A.checkpoint_period == 0 and dist.is_main_process():
