@@ -29,5 +29,6 @@ model = L(MERU)(
     curv_init=1.0,
     learn_curv=True,
     entail_weight=0.2,
-    use_boxes=False,
+    use_boxes=False,  # True: box crop + phrase as extra pairs (scripts/train.py)
+    box_mode="concat",  # read only if use_boxes: "concat" or "masked" (CONFORMANCE.md sec. 6)
 )

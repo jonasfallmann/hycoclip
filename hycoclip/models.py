@@ -36,6 +36,8 @@ class CLIPBaseline(nn.Module):
         embed_dim: int,
         pixel_mean: tuple[float, float, float] = (0.485, 0.456, 0.406),
         pixel_std: tuple[float, float, float] = (0.229, 0.224, 0.225),
+        use_boxes: bool = False,
+        box_mode: str = "concat",
     ):
         """
         Args:
@@ -47,11 +49,24 @@ class CLIPBaseline(nn.Module):
                 is of ImageNet color, set to `(0, 0, 0)` for no normalization.
             pixel_std: Normalize input images by this color std. Default value
                 is of ImageNet color, set to `(1, 1, 1)` for no normalization.
+            use_boxes: If True, `scripts/train.py` appends each sample's box crop
+                and box phrase to the batch as an extra image-text pair (2x the
+                pairs per step), and `forward` takes the first half of its local
+                rows as full pairs and the second half as box pairs. Pass it by
+                keyword.
+            box_mode: Read only if `use_boxes` is True. "concat": every row is
+                contrasted against all gathered columns. "masked": full-pair rows
+                see only full-pair columns and box rows only box columns (logits
+                set to -inf across the two kinds). Pass it by keyword.
         """
         super().__init__()
         self.visual = visual
         self.textual = textual
         self.embed_dim = embed_dim
+        self.use_boxes = use_boxes
+        self.box_mode = box_mode
+        if use_boxes and box_mode not in ("concat", "masked"):
+            raise ValueError(f"box_mode must be 'concat' or 'masked', got {box_mode!r}")
 
         # Linear layers to project image and text features such that they have
         # same size before computing dot-product similarity.
@@ -75,6 +90,49 @@ class CLIPBaseline(nn.Module):
     @property
     def device(self) -> torch.device:
         return self.logit_scale.device
+
+    @staticmethod
+    def _mask_box_logits(
+        image_logits: torch.Tensor, text_logits: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """
+        `box_mode="masked"`: set the logits to -inf wherever a full-pair row meets
+        a box column or a box row meets a full-pair column, in both directions.
+        Local rows are `[full; box]` halves; the gathered columns are `[rank0 full,
+        rank0 box, rank1 full, ...]`, one block of local-row size per rank. The
+        target column `i + rows * rank` has the same kind as row `i`, so it is
+        never masked. Apply after the logit scale: `0 * -inf` in its gradient is NaN.
+        """
+        rows, cols = image_logits.shape
+        if rows % 2:
+            raise ValueError(f"use_boxes needs an even local batch, got {rows} rows")
+        row_is_box = torch.arange(rows, device=image_logits.device) >= rows // 2
+        col_is_box = torch.arange(cols, device=image_logits.device) % rows >= rows // 2
+        mask = row_is_box[:, None] != col_is_box[None, :]
+        return (
+            image_logits.masked_fill(mask, float("-inf")),
+            text_logits.masked_fill(mask, float("-inf")),
+        )
+
+    @staticmethod
+    @torch.no_grad()
+    def _box_split_losses(
+        image_logits: torch.Tensor, text_logits: torch.Tensor, targets: torch.Tensor
+    ) -> dict[str, torch.Tensor]:
+        """
+        For logging only (`use_boxes=True`, both modes): the contrastive loss of
+        the local full-pair rows (first half) and of the box rows (second half),
+        from the same logits and targets as the loss. Their mean is the loss.
+        """
+        per_row = 0.5 * (
+            F.cross_entropy(image_logits, targets, reduction="none")
+            + F.cross_entropy(text_logits, targets, reduction="none")
+        )
+        half = per_row.shape[0] // 2
+        return {
+            "contrastive_loss_full": per_row[:half].mean(),
+            "contrastive_loss_box": per_row[half:].mean(),
+        }
 
     def encode_image(self, images: torch.Tensor, project: bool):
         """
@@ -161,6 +219,8 @@ class CLIPBaseline(nn.Module):
         with torch.autocast(self.device.type, dtype=torch.float32):
             image_logits = _scale * image_feats @ all_text_feats.T
             text_logits = _scale * text_feats @ all_image_feats.T
+            if self.use_boxes and self.box_mode == "masked":
+                image_logits, text_logits = self._mask_box_logits(image_logits, text_logits)
 
         # Compute cross entropy loss: we compute log probabilities and take the
         # diagonal elements as targets: image[i] should match text[i] in batch.
@@ -178,6 +238,8 @@ class CLIPBaseline(nn.Module):
             "loss": loss,
             "logging": {"contrastive_loss": loss, "logit_scale": _scale},
         }
+        if self.use_boxes:
+            output_dict["logging"].update(self._box_split_losses(image_logits, text_logits, targets))
         return output_dict
 
 
@@ -199,6 +261,7 @@ class MERU(CLIPBaseline):
         use_boxes: bool = False,
         pixel_mean: tuple[float, float, float] = (0.485, 0.456, 0.406),
         pixel_std: tuple[float, float, float] = (0.229, 0.224, 0.225),
+        box_mode: str = "concat",
     ):
         """
         Un-documented args are same as `CLIPBaseline`.
@@ -208,7 +271,7 @@ class MERU(CLIPBaseline):
             learn_curv: Whether to learn the curvature parameter during training.
             entail_weight: Weight for the entailment loss component.
         """
-        super().__init__(visual, textual, embed_dim, pixel_mean, pixel_std)
+        super().__init__(visual, textual, embed_dim, pixel_mean, pixel_std, use_boxes=use_boxes, box_mode=box_mode)
 
         # Initialize curvature parameter. Hyperboloid curvature will be `-curv`.
         self.curv = nn.Parameter(
@@ -319,9 +382,14 @@ class MERU(CLIPBaseline):
             self.logit_scale.data = torch.clamp(self.logit_scale.data, max=4.6052)
             _scale = self.logit_scale.exp()
 
+            image_logits = _scale * image_logits
+            text_logits = _scale * text_logits
+            if self.use_boxes and self.box_mode == "masked":
+                image_logits, text_logits = self._mask_box_logits(image_logits, text_logits)
+
             contrastive_loss = 0.5 * (
-                nn.functional.cross_entropy(_scale * image_logits, targets)
-                + nn.functional.cross_entropy(_scale * text_logits, targets)
+                nn.functional.cross_entropy(image_logits, targets)
+                + nn.functional.cross_entropy(text_logits, targets)
             )
 
             # Hyperbolic entailment loss: text should entail matching image.
@@ -334,15 +402,19 @@ class MERU(CLIPBaseline):
             if self.entail_weight > 0:
                 loss = loss + self.entail_weight * entailment_loss
 
-        return {
-            "loss": loss,
-            "logging": {
-                "contrastive_loss": contrastive_loss,
-                "entailment_loss": entailment_loss,
-                "logit_scale": _scale,
-                "curv": _curv,
-            },
-        }
+            output_dict = {
+                "loss": loss,
+                "logging": {
+                    "contrastive_loss": contrastive_loss,
+                    "entailment_loss": entailment_loss,
+                    "logit_scale": _scale,
+                    "curv": _curv,
+                },
+            }
+            if self.use_boxes:
+                output_dict["logging"].update(self._box_split_losses(image_logits, text_logits, targets))
+
+        return output_dict
 
 
 class HyCoCLIP(MERU):
@@ -369,7 +441,7 @@ class HyCoCLIP(MERU):
         Args:
             use_boxes: Whether to use box images and texts for training.
         """
-        super().__init__(visual, textual, embed_dim, curv_init, learn_curv, entail_weight, pixel_mean=pixel_mean, pixel_std=pixel_std)
+        super().__init__(visual, textual, embed_dim, curv_init, learn_curv, entail_weight, use_boxes=use_boxes, pixel_mean=pixel_mean, pixel_std=pixel_std)
         assert use_boxes, "HyCoCLIP requires box images and texts to function."
 
     def forward(

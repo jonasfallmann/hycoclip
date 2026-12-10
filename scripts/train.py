@@ -170,6 +170,13 @@ def main(_A: argparse.Namespace):
                                     batch["box_image"].to(device),
                                     tokens,
                                     box_tokens)
+            elif getattr(model, "module", model).use_boxes:
+                # CLIP / MERU "w/ boxes" (HyCoCLIP paper, Sec. 3.1): the box crop and
+                # its phrase are an extra image-text pair in the same contrastive batch,
+                # i.e. 2 x local batch rows; same convention as PHyCLIP's train.py.
+                tokens = tokenizer(batch["text"] + batch["box_text"])
+                images = torch.cat([batch["image"], batch["box_image"]])
+                output_dict = model(images.to(device), tokens)
             else:
                 tokens = tokenizer(batch["text"])
                 output_dict = model(batch["image"].to(device), tokens)

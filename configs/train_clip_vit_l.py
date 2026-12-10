@@ -24,6 +24,8 @@ model = L(CLIPBaseline)(
         arch="L12_W512", vocab_size=49408, context_length=77
     ),
     embed_dim=512,
+    use_boxes=False,  # True: box crop + phrase as extra pairs (scripts/train.py)
+    box_mode="concat",  # read only if use_boxes: "concat" or "masked" (CONFORMANCE.md sec. 6)
 )
 
 optim.optimizer.params.exclude_params = ["logit_scale"]

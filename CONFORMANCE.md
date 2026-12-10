@@ -7,6 +7,12 @@
   - `models.py`: +1 from line 163 on.
   - `scripts/train.py`: +1 for old lines 155–178, +8 for 182–193, +12 for 194–201, +13 from 202 on.
   - `configs/train_hycoclip_vit_l.py`: +1 from line 88 on.
+- **Later changes, the optional CLIP/MERU box pairs (section 6 of the commands):** `model.use_boxes` (2026-12-09) and `model.box_mode` (2026-12-10). The line numbers in this file predate both, except in section 6. Against them, today:
+  - `models.py`: +2 for lines 39–49, +11 for 50–54, +15 for 55–78, +58 for 79–163, +60 for 164–180, +62 for 181–201, +63 for 202–321, +68 for 322–336, and +72 from 348 on (HyCoCLIP). MERU's return block 337–345 is now 405–417.
+  - `scripts/train.py`: +7 from 173 on (2026-12-09; unchanged on 2026-12-10).
+  - `configs/train_clip_vit_l.py`: `use_boxes` and `box_mode` added at the end of the `model` block (lines 27–28).
+  - `configs/train_meru_vit_l.py`: `box_mode` added after `use_boxes` (line 33; `use_boxes` stays at 32).
+  - The box-free runs and HyCoCLIP run the same code as before: their loss and every gradient are bitwise identical (CPU check 5 in section 6).
 - Methods and configs: CLIP `configs/train_clip_vit_{s,b}.py`, MERU `configs/train_meru_vit_{s,b}.py`, HyCoCLIP `configs/train_hycoclip_vit_{s,b}.py`.
   - Each ViT-S / ViT-B config only sets `model.visual.arch`.
   - The CLIP and MERU ViT-L configs import `dataset`, `optim` and `train` from `configs/train_hycoclip_vit_l.py` (`train_clip_vit_l.py:14`, `train_meru_vit_l.py:16`). So all six configs share data, optimizer and train settings, including the new `train.amp_dtype`. The inspection confirms this.
@@ -37,7 +43,7 @@ Status: OK, or **FIXED (Fn)**. FIXED means the item was DIFFERS in pass 1 and co
 
 | item | target | what the repo does (file:line) | status | fix |
 |---|---|---|---|---|
-| 1.1 Data | all 2,000 shards in `/restricteddata/hypeme/grit/grit-processed-031226/coyo_*/*.tar`; no extra preprocessing or filtering | **Path:** the config default `datasets/train/GRIT/processed/*.tar` (`configs/train_hycoclip_vit_l.py:33`) is replaced at launch by `'dataset.tarfiles=[/restricteddata/hypeme/grit/grit-processed-031226/coyo_*/*.tar]'`. The checklist writes the path with a leading `//`; on Linux that is the same directory, and the commands use one `/`. Patterns are globbed, then sorted (`hycoclip/data/webdataset_mapper.py:61-67`). The override parses into a one-element list (inspection). The smoke run must log `ImageTextWebDataset found 2000 TARs.` (`:68`) and `RANK r will load 500 TARs.` (`:74`).<br>**Fields read:** `child.jpg`, `child.txt`, `numparents.txt`, and `parentNNN.jpg/.txt` for one box drawn uniformly at random (`webdataset_mapper.py:122-131`). `wds.decode("pil")` decodes every jpg of the sample before the mapper picks one box (`:90`).<br>**Parts per image per step:** HyCoCLIP uses 1 box crop + its phrase. CLIP and MERU load and transform the box but never use it (`scripts/train.py:173-175`). So they are the box-free variants the run grid asks for: `use_boxes=False` (`configs/train_meru_vit_l.py:32`, never read by `MERU`), and `CLIPBaseline` has no box path.<br>**Filtering:** the decode handler `warn_and_continue` silently drops undecodable samples (`:90`). There is no other filter in the training path. The offline script `utils/prepare_GRIT_webdataset.py` is not run by training. | **FIXED (F1)** | launch override |
+| 1.1 Data | all 2,000 shards in `/restricteddata/hypeme/grit/grit-processed-031226/coyo_*/*.tar`; no extra preprocessing or filtering | **Path:** the config default `datasets/train/GRIT/processed/*.tar` (`configs/train_hycoclip_vit_l.py:33`) is replaced at launch by `'dataset.tarfiles=[/restricteddata/hypeme/grit/grit-processed-031226/coyo_*/*.tar]'`. The checklist writes the path with a leading `//`; on Linux that is the same directory, and the commands use one `/`. Patterns are globbed, then sorted (`hycoclip/data/webdataset_mapper.py:61-67`). The override parses into a one-element list (inspection). The smoke run must log `ImageTextWebDataset found 2000 TARs.` (`:68`) and `RANK r will load 500 TARs.` (`:74`).<br>**Fields read:** `child.jpg`, `child.txt`, `numparents.txt`, and `parentNNN.jpg/.txt` for one box drawn uniformly at random (`webdataset_mapper.py:122-131`). `wds.decode("pil")` decodes every jpg of the sample before the mapper picks one box (`:90`).<br>**Parts per image per step:** HyCoCLIP uses 1 box crop + its phrase. CLIP and MERU load and transform the box but never use it (`scripts/train.py:173-175`). So they are the box-free variants the run grid asks for: `use_boxes=False` (`configs/train_meru_vit_l.py:32`, never read by `MERU`), and `CLIPBaseline` has no box path. *(2026-12-09: `scripts/train.py` now reads `use_boxes`; `True` gives the optional "w/ boxes" variant, section 6 of the commands, in one of two `model.box_mode`s since 2026-12-10. The default stays `False`.)*<br>**Filtering:** the decode handler `warn_and_continue` silently drops undecodable samples (`:90`). There is no other filter in the training path. The offline script `utils/prepare_GRIT_webdataset.py` is not run by training. | **FIXED (F1)** | launch override |
 | 1.2 Augmentation | `RandomResizedCrop(224, scale=(0.5,1), BICUBIC)` → `ToTensor`, independent per image and crop [confirm] | Exactly that (`configs/train_hycoclip_vit_l.py:35-40`), with default ratio (3/4, 4/3) and antialias=True. The same `Compose` is called separately for the image and for the box (`webdataset_mapper.py:127,129`). No jitter, grayscale or flip. | OK [confirm] | none |
 | 1.3 Normalisation | ImageNet mean/std, applied once | Applied once, in the model (`models.py:88`); the transform has no `Normalize`. `HyCoCLIP.__init__` now passes `pixel_mean=pixel_mean, pixel_std=pixel_std` by keyword (`models.py:372`). The inspection prints mean (0.485, 0.456, 0.406) and std (0.229, 0.224, 0.225) for all six configs. Before the fix (`@20afd9f`, line 371) they were passed positionally: `pixel_mean` landed in `use_boxes` (`models.py:199`), so HyCoCLIP had mean = std = (0.229, 0.224, 0.225). The buffers are persistent and saved in every checkpoint, so evaluation uses the normalisation the model was trained with. | **FIXED (F2)** | code, 1 line |
 | 1.4 Shuffle buffer | 4000, initial 4000 | `buffer_size=4000` (`configs/train_hycoclip_vit_l.py:42`) → `wds.shuffle(4000, initial=4000, rng=...)` (`webdataset_mapper.py:84-87`). Each DataLoader worker keeps its own buffer. | OK | none |
@@ -416,6 +422,160 @@ python scripts/train.py --config configs/train_hycoclip_vit_s.py --num-gpus 4 \
 - **Not restored:** the data stream and all RNGs restart from the seed (6.1), and `amp_skipped_total` restarts at 0. The launcher records every resume and, for the fp16 run, adds up `amp_skipped_total` across segments.
 - **Logs:** the `log-rank*.txt` files are appended to, and TensorBoard starts a new event file in the same directory.
 - **Non-finite gradient in a bf16 run (6.2):** the run stops with a `RuntimeError` from `clip_grad_norm_`. Resume once from the last checkpoint. If it stops again, report the run as diverged.
+
+### 6. Optional: CLIP / MERU with box pairs (not part of the run grid)
+
+The run grid keeps CLIP and MERU box-free (checklist "Run grid"). The override `model.use_boxes=True` trains the "w/ boxes" variant of HyCoCLIP's Tables 1 and 2 (§3.1: "image-text boxes are included as additional pre-training samples"). The paper does not say how. `model.box_mode` chooses between two ways. It is read only when `use_boxes=True`, and only by `CLIPBaseline` and `MERU`; HyCoCLIP is untouched.
+
+- **Batch (both modes):** `scripts/train.py:173-179` appends each sample's box crop and phrase to the batch: `[images; box_images]` with `[captions; phrases]`. The box is the one random box the mapper already loads for every model. That makes 1536 pairs per step. Each GPU holds 384 rows, 192 full pairs and then 192 box pairs. The gathered columns are ordered `[rank0 full, rank0 box, rank1 full, ...]`, 1536 in all.
+- **`box_mode="concat"` (default; the 2026-12-09 behaviour, PHyCLIP's `scripts/train.py:265-275`):** every row is contrasted against all 1536 columns.
+- **`box_mode="masked"`:** the batch is the same. The logits are set to −inf wherever a full-pair row meets a box column, or a box row meets a full-pair column, in both directions (image→text and text→image).
+  - Where: `models.py:95-115`, called at `:222-223` (CLIP) and `:387-388` (MERU), inside the existing fp32 autocast region.
+  - The mask is applied after the logit scale. Applied before it, MERU's scale gradient would contain `0 · −inf` = NaN; that is why `models.py:385-386` multiplies the scale in before the mask instead of inside the `cross_entropy` call. For box-free MERU this gives the same ops in the same order (check 5).
+  - Effect: each full pair is contrasted against the 768 full pairs of the global batch, as in the box-free run. Each box pair is contrasted against the 768 box pairs. A box phrase is no longer a negative for any full image, its own parent included.
+- **Unchanged in both modes:** the per-pair loss; the targets (`i + 384·rank`, never masked, since a target column has its row's kind); the mean over the 384 rows, so full and box pairs keep equal weight; MERU's entailment term over all 2B positive pairs; all hyperparameters; the checkpoint keys (`box_mode` adds no parameter or buffer). There are no new hyperparameters.
+- **Logging (both modes):** `contrastive_loss_full` and `contrastive_loss_box` are the contrastive loss of the local full-pair rows and of the box rows. They are computed without gradient from the loss's own logits and targets (`models.py:119-135`, called at `:241-242` and `:414-415`). They appear on the terminal line and as `train/contrastive_loss_full`, `train/contrastive_loss_box` in TensorBoard, for rank 0 like `contrastive_loss`. Their mean is `contrastive_loss`. Box-free runs and HyCoCLIP log the same keys as before.
+- **Invalid values:**
+  - With `use_boxes=True`, any `box_mode` other than `concat` or `masked` raises a `ValueError` when the model is built (`models.py:68-69`). An odd local batch raises one in masked mode (`:107-108`).
+  - With `use_boxes=False`, `box_mode` is ignored. `model.box_mode=masked` without `model.use_boxes=True` trains the box-free model.
+- **Data stream:** identical to the box-free run with the same seed. The mapper decodes, draws and transforms the box in every variant.
+- **Cost:** per GPU, 384 images and 384 texts per step, the same as HyCoCLIP. Expect HyCoCLIP's step time and memory, not CLIP's. The mask is one 384 × 1536 boolean per step.
+- **Confound:**
+  - concat: twice the in-batch negatives of the box-free baseline, and a box phrase is also a negative for its own parent image.
+  - masked: the box-free baseline's 768 columns per row. Each step still adds a second contrastive problem, on the box pairs.
+- **Smoke check:** at step 1, `contrastive_loss` is about ln 1536 ≈ 7.34 for concat and ln 768 ≈ 6.64 for masked (box-free: ln 768). `contrastive_loss_full` and `contrastive_loss_box` start near the same value.
+
+**CPU checks (2026-12-10).** Setup:
+- conda env `buseclip` (torch 2.14.1), ViT-S configs, train mode, fp32.
+- Synthetic GRIT shards as on 2026-12-09 (2 × 16 samples, 1–3 boxes each), read by the repo's own dataset and mapper.
+- The check scripts live outside the repo.
+- On CPU, `torch.autocast(dtype=float32)` is a no-op, so the fp32 region itself runs only on the GPU.
+
+| # | check | setup | result |
+|---|---|---|---|
+| 1 | masked loss = ½ (full pairs alone + box pairs alone) | 1 process, B = 8. The same weights load into a `use_boxes=True, box_mode=masked` model (16 rows) and a `use_boxes=False` model, run on the 8 full pairs and on the 8 box pairs | **PASS.** \|diff\| of the loss: CLIP 0, MERU 2.4e-7 (entailment included). Worst over all components: 7.2e-7. `contrastive_loss_full` and `contrastive_loss_box` equal the two alone-losses to ≤ 7.2e-7. Gradients also agree: max \|diff\| 2.6e-7 (CLIP, max \|g\| 0.027) and 5.1e-7 (MERU, max \|g\| 0.17) |
+| 2 | 2 gloo ranks: mean of the per-rank losses = 1-process loss on the gathered batch | 4 samples per rank. The 1-process batch is built as `scripts/train.py` builds it: `[full r0, full r1, box r0, box r1]` | **PASS** for CLIP and MERU × concat and masked: loss, `contrastive_loss` and both split losses, worst \|diff\| 6.0e-7. So the rank offsets of the mask hold |
+| 3 | no NaN or inf | loss and every gradient in checks 1, 2 (each rank, through the gloo all_gather backward) and 4, and in the end-to-end runs | **PASS** |
+| 4 | contrastive loss at init ≈ ln(kept columns per row) | Real batch: 4 gloo ranks × 384 rows, 1536 columns. The encoders are replaced by stubs that return features of the encoder width. Everything after them is the model's code: projections, normalisation or α + `exp_map0`, gather, mask, loss | **PASS.** Identical encoder outputs on all rows give exactly 6.6438 = ln 768 (masked) and 7.3369 = ln 1536 (concat), for CLIP and MERU. Independent N(0, 1) outputs give +0.20 (CLIP) and +0.23 (MERU) on top: the spread of the init logits at scale 14.3 |
+| 5 | `use_boxes=False` and HyCoCLIP bitwise unchanged | Pre-change working tree against today's, same weights and batch (B = 8) | **PASS.** CLIP and MERU box-free, and HyCoCLIP: loss, every logged value and every gradient tensor (300 / 303 / 303) bitwise identical, with no new log keys. Also bitwise: concat against the 2026-12-09 `use_boxes=True` code, where the only difference is the two new log keys |
+
+End-to-end, 2-step `scripts/train.py` runs (B = 4) for CLIP and MERU × concat and masked:
+- Each forward got 2B = 8 rows, with each phrase at row i + B under its own caption.
+- Masked starts at ln 4 ≈ 1.39 and concat at ln 8 ≈ 2.08–2.10.
+- The two split losses reach the log line and TensorBoard; TensorBoard was stubbed because `buseclip` has no `tensorboard` package.
+- Concat reproduces the losses of both steps of the 2026-12-09 runs (env `hvlm`, same shards, seed and overrides) exactly.
+
+#### Commands: masked box pairs
+
+Run these after the shell setup at the top of the commands. They use the grid's overrides plus `model.use_boxes=True model.box_mode=masked`, and the shard path `/local00/bioinf/fallmann/grit-processed-031226/` of most grid commands (section 3 mixes it with `/restricteddata/hypeme/grit/grit-processed-031226/`).
+- Always set both overrides: `box_mode` alone trains the box-free model. The run directory's `config.yaml` records both.
+- Run directories are named `<method>_boxes_masked_<arch>_s<seed>_bf16`.
+- For concat, write `model.box_mode=concat` and `concat` in the directory name. Runs started with the 2026-12-09 command (`model.use_boxes=True` only, `*_boxes_vits_*`) are concat.
+- The dtype pre-flight (section 1) does not cover the box path, because its adapter mirrors only the box-free and HyCoCLIP calls. The smoke runs below are the check for it.
+
+**Smoke runs (50 steps, ViT-S, seed 0).** `--log-period 1`, so iteration 1 is logged.
+
+```bash
+cd $BASE/hycoclip
+
+python scripts/train.py --config configs/train_clip_vit_s.py --num-gpus 4 \
+  --output-dir $RUNS/smoke/clip_boxes_masked_vits_s0_bf16 --checkpoint-period 50000 --log-period 1 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  model.use_boxes=True model.box_mode=masked \
+  train.seed=0 train.amp=True train.amp_dtype=bfloat16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=50 optim.lr_scheduler.total_steps=500000
+
+python scripts/train.py --config configs/train_meru_vit_s.py --num-gpus 4 \
+  --output-dir $RUNS/smoke/meru_boxes_masked_vits_s0_bf16 --checkpoint-period 50000 --log-period 1 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  model.use_boxes=True model.box_mode=masked \
+  train.seed=0 train.amp=True train.amp_dtype=bfloat16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=50 optim.lr_scheduler.total_steps=500000
+```
+
+**Check in each smoke run:**
+- **`config.yaml`:** `use_boxes: true` and `box_mode: masked` under `model`.
+- **`log-rank0.txt`, setup:** the same lines as the grid smoke runs (section 2): `World size: 4`, `ImageTextWebDataset found 2000 TARs.`, and `RANK r will load 500 TARs.` on every rank.
+- **Iteration 1:** `contrastive_loss` about 6.64 (ln 768). `contrastive_loss_full` and `contrastive_loss_box` are both near it.
+  - About 7.34 (ln 1536) means the run is concat: `box_mode` did not reach the model.
+  - About 6.64 with no `contrastive_loss_full`/`contrastive_loss_box` in the line means `use_boxes` is off.
+- **Every line:** a finite `grad_norm` and `amp_skipped_total` 0. `lr` is 1.25e-06 at 10 and 6.25e-06 at 50. MERU also logs `entailment_loss`, `curv`, `visual_alpha` and `textual_alpha`.
+- **Step time and GPU memory:** close to the HyCoCLIP smoke run, not to CLIP's.
+- Delete the smoke directories afterwards.
+
+**Runs (bf16; ViT-S seeds 0, 1, 2 and ViT-B seed 0, as the grid; 8 runs).** Each command is one independent run; run only the ones you need. Resume as in section 5: the same command with `--resume` added before the first override.
+
+```bash
+cd $BASE/hycoclip
+
+# --- CLIP, masked box pairs ---
+python scripts/train.py --config configs/train_clip_vit_s.py --num-gpus 4 \
+  --output-dir $RUNS/clip_boxes_masked_vits_s0_bf16 --checkpoint-period 50000 --log-period 100 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  model.use_boxes=True model.box_mode=masked \
+  train.seed=0 train.amp=True train.amp_dtype=bfloat16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
+
+python scripts/train.py --config configs/train_clip_vit_s.py --num-gpus 4 \
+  --output-dir $RUNS/clip_boxes_masked_vits_s1_bf16 --checkpoint-period 50000 --log-period 100 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  model.use_boxes=True model.box_mode=masked \
+  train.seed=1 train.amp=True train.amp_dtype=bfloat16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
+
+python scripts/train.py --config configs/train_clip_vit_s.py --num-gpus 4 \
+  --output-dir $RUNS/clip_boxes_masked_vits_s2_bf16 --checkpoint-period 50000 --log-period 100 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  model.use_boxes=True model.box_mode=masked \
+  train.seed=2 train.amp=True train.amp_dtype=bfloat16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
+
+python scripts/train.py --config configs/train_clip_vit_b.py --num-gpus 4 \
+  --output-dir $RUNS/clip_boxes_masked_vitb_s0_bf16 --checkpoint-period 50000 --log-period 100 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  model.use_boxes=True model.box_mode=masked \
+  train.seed=0 train.amp=True train.amp_dtype=bfloat16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
+
+# --- MERU, masked box pairs ---
+python scripts/train.py --config configs/train_meru_vit_s.py --num-gpus 4 \
+  --output-dir $RUNS/meru_boxes_masked_vits_s0_bf16 --checkpoint-period 50000 --log-period 100 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  model.use_boxes=True model.box_mode=masked \
+  train.seed=0 train.amp=True train.amp_dtype=bfloat16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
+
+python scripts/train.py --config configs/train_meru_vit_s.py --num-gpus 4 \
+  --output-dir $RUNS/meru_boxes_masked_vits_s1_bf16 --checkpoint-period 50000 --log-period 100 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  model.use_boxes=True model.box_mode=masked \
+  train.seed=1 train.amp=True train.amp_dtype=bfloat16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
+
+python scripts/train.py --config configs/train_meru_vit_s.py --num-gpus 4 \
+  --output-dir $RUNS/meru_boxes_masked_vits_s2_bf16 --checkpoint-period 50000 --log-period 100 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  model.use_boxes=True model.box_mode=masked \
+  train.seed=2 train.amp=True train.amp_dtype=bfloat16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
+
+python scripts/train.py --config configs/train_meru_vit_b.py --num-gpus 4 \
+  --output-dir $RUNS/meru_boxes_masked_vitb_s0_bf16 --checkpoint-period 50000 --log-period 100 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  model.use_boxes=True model.box_mode=masked \
+  train.seed=0 train.amp=True train.amp_dtype=bfloat16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
+```
 
 ## Notes after pass 2 (no open questions block the launch)
 
