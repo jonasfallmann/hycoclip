@@ -555,3 +555,156 @@ class HyCoCLIP(MERU):
                 "curv": _curv,
             },
         }
+
+
+class ARGENT(HyCoCLIP):
+    """
+    ARGENT (https://arxiv.org/abs/2603.23311): HyCoCLIP's contrastive loss, with an
+    adaptive entailment loss and a norm regularizer in place of the entailment cones.
+
+    With `phi(p, c)` the exterior angle at the parent `p` towards its child `c`:
+
+        L_AdaEnt(p, c) = Huber(h(p, c) * phi(p, c), beta)
+            h = 1                       inter-modal: text -> image, box text -> box image
+            h = 1 - exp(-d_L(p, c))     intra-modal: box image -> image, box text -> text
+        L_Reg(x) = ||x_space||^2 - log ||x_space||      (minimum at 1 / sqrt(2))
+
+    The authors have not released code. Where the paper leaves a detail open, this
+    class follows the reimplementation of Byrman et al. (arXiv 2611.13384,
+    github.com/fbyrman/hyperbolic-vlms, `gvlm/models.py`). CONFORMANCE.md, section 7
+    of the commands, lists which details come from the paper and which are inferred.
+    """
+
+    def __init__(
+        self,
+        visual: nn.Module,
+        textual: TransformerTextEncoder,
+        embed_dim: int,
+        curv_init: float = 1.0,
+        learn_curv: bool = True,
+        entail_weight: float = 0.2,
+        reg_weight: float = 0.1,
+        huber_beta: float = math.pi / 4,
+        intra_dist_eps: float = 1e-4,
+        use_boxes: bool = True,
+        pixel_mean: tuple[float, float, float] = (0.485, 0.456, 0.406),
+        pixel_std: tuple[float, float, float] = (0.229, 0.224, 0.225),
+    ):
+        """
+        Un-documented args are same as `HyCoCLIP`.
+
+        Args:
+            entail_weight: Multiplies 0.5 * (sum of the four entailment terms), as in
+                HyCoCLIP. The paper's gamma_1 = 0.1 per term is therefore 0.2 here.
+            reg_weight: Weight of the norm regularizer (gamma_2 in the paper).
+            huber_beta: Transition point of the Huber loss, in radians.
+            intra_dist_eps: `d_L` in the intra-modal weight is computed with its acosh
+                argument clamped to at least `1 + intra_dist_eps`. Not in the paper; the
+                default is Byrman et al.'s. It keeps `h` from falling below
+                1 - exp(-0.0141 / sqrt(curv)), i.e. 0.044 at curvature 0.1.
+        """
+        super().__init__(visual, textual, embed_dim, curv_init, learn_curv, entail_weight, use_boxes=use_boxes, pixel_mean=pixel_mean, pixel_std=pixel_std)
+        self.reg_weight = reg_weight
+        self.huber_beta = huber_beta
+        self.intra_dist_eps = intra_dist_eps
+
+        # The paper clamps the curvature to [0.1, 1.0], not to MERU's [0.1, 10].
+        self._curv_minmax["max"] = math.log(curv_init)
+
+    def _adaptive_entailment_loss(
+        self, parents: torch.Tensor, children: torch.Tensor, curv: torch.Tensor, intra_modal: bool
+    ) -> torch.Tensor:
+        """Mean of L_AdaEnt over the local batch; row `i` of `parents` entails row `i` of `children`."""
+        angle = L.oxy_angle(parents, children, curv)
+        if intra_modal:
+            dist_to_child = L.pairwise_dist(parents, children, curv, eps=self.intra_dist_eps).diagonal()
+            angle = (1.0 - torch.exp(-dist_to_child)) * angle
+        return F.huber_loss(angle, torch.zeros_like(angle), delta=self.huber_beta)
+
+    def forward(
+        self, images: torch.Tensor, box_images: torch.Tensor,
+        tokens: list[torch.Tensor], box_tokens: list[torch.Tensor]
+    ) -> dict[str, torch.Tensor]:
+        """
+        Args: same as `HyCoCLIP`.
+        """
+
+        self.curv.data = torch.clamp(self.curv.data, **self._curv_minmax)
+        _curv = self.curv.exp()
+
+        # Clamp scaling factors such that they do not up-scale the feature norms.
+        self.visual_alpha.data = torch.clamp(self.visual_alpha.data, max=0.0)
+        self.textual_alpha.data = torch.clamp(self.textual_alpha.data, max=0.0)
+
+        # shape: (batch_size, embed_dim)
+        image_feats = self.encode_image(images, project=True)
+        text_feats = self.encode_text(tokens, project=True)
+        box_image_feats = self.encode_image(box_images, project=True)
+        box_text_feats = self.encode_text(box_tokens, project=True)
+
+        # Get features from all GPUs to increase negatives for contrastive loss.
+        # shape: (batch_size * world_size, embed_dim)
+        all_image_feats = torch.cat(dist.gather_across_processes(image_feats), dim=0)
+        all_text_feats = torch.cat(dist.gather_across_processes(text_feats), dim=0)
+
+        # Compute all loss components in fp32, as in HyCoCLIP.
+        with torch.autocast(self.device.type, dtype=torch.float32):
+            # Contrastive loss, identical to HyCoCLIP's.
+            image_logits = -L.pairwise_dist(image_feats, all_text_feats, _curv)
+            text_logits = -L.pairwise_dist(text_feats, all_image_feats, _curv)
+            box_image_logits = -L.pairwise_dist(box_image_feats, all_text_feats, _curv)
+            box_text_logits = -L.pairwise_dist(box_text_feats, all_image_feats, _curv)
+
+            batch_size = image_feats.shape[0]
+            targets = torch.arange(batch_size, device=image_logits.device)
+            targets = targets + batch_size * self._rank
+
+            # Clamp temperature such that logits are not scaled more than 100x.
+            # ln(100) = ~4.6052
+            self.logit_scale.data = torch.clamp(self.logit_scale.data, max=4.6052)
+            _scale = self.logit_scale.exp()
+
+            contrastive_loss = 0.25 * (
+                F.cross_entropy(_scale * image_logits, targets)
+                + F.cross_entropy(_scale * text_logits, targets)
+                + F.cross_entropy(_scale * box_image_logits, targets)
+                + F.cross_entropy(_scale * box_text_logits, targets)
+            )
+
+            # Adaptive entailment loss on HyCoCLIP's four parent -> child relations.
+            text_image_entailment_loss = self._adaptive_entailment_loss(text_feats, image_feats, _curv, intra_modal=False)
+            box_text_image_entailment_loss = self._adaptive_entailment_loss(box_text_feats, box_image_feats, _curv, intra_modal=False)
+            cross_image_entailment_loss = self._adaptive_entailment_loss(box_image_feats, image_feats, _curv, intra_modal=True)
+            cross_text_entailment_loss = self._adaptive_entailment_loss(box_text_feats, text_feats, _curv, intra_modal=True)
+
+            entailment_loss = 0.5 * (
+                text_image_entailment_loss
+                + box_text_image_entailment_loss
+                + cross_image_entailment_loss
+                + cross_text_entailment_loss
+            )
+
+            # Norm regularizer, averaged over the local embeddings of all four views.
+            space_norms = torch.cat([image_feats, text_feats, box_image_feats, box_text_feats]).norm(dim=-1).clamp(min=1e-8)
+            reg_loss = (space_norms**2 - space_norms.log()).mean()
+
+            loss = contrastive_loss
+            if self.entail_weight > 0:
+                loss = loss + self.entail_weight * entailment_loss
+            if self.reg_weight > 0:
+                loss = loss + self.reg_weight * reg_loss
+
+        return {
+            "loss": loss,
+            "logging": {
+                "contrastive_loss": contrastive_loss,
+                "text_image_entailment_loss": text_image_entailment_loss,
+                "box_text_image_entailment_loss": box_text_image_entailment_loss,
+                "cross_image_entailment_loss": cross_image_entailment_loss,
+                "cross_text_entailment_loss": cross_text_entailment_loss,
+                "entailment_loss": entailment_loss,
+                "reg_loss": reg_loss,
+                "logit_scale": _scale,
+                "curv": _curv,
+            },
+        }

@@ -17,7 +17,7 @@
   - Each ViT-S / ViT-B config only sets `model.visual.arch`.
   - The CLIP and MERU ViT-L configs import `dataset`, `optim` and `train` from `configs/train_hycoclip_vit_l.py` (`train_clip_vit_l.py:14`, `train_meru_vit_l.py:16`). So all six configs share data, optimizer and train settings, including the new `train.amp_dtype`. The inspection confirms this.
 - Checklist: `../REPRO_CHECKLIST.md`. Pass 1 and pass 2 were both done on 2026-12-05.
-- Use: this repo trains all three methods of the run grid (CLIP, MERU, HyCoCLIP). It also trains the checklist's MERU fp16 precision run (MERU ViT-S/16, seed 0, `train.amp_dtype=float16`).
+- Use: this repo trains all three methods of the run grid (CLIP, MERU, HyCoCLIP). It also trains the checklist's MERU fp16 precision run (MERU ViT-S/16, `train.amp_dtype=float16`), with seeds 0, 1 and 2 rather than the checklist's seed 0 alone (your decision, 2026-12-14, so that fp16 and bf16 are compared over the same three seeds).
 - Decisions (pass 2):
   - Apply all fixes F1–F9.
   - **Q1:** 4 × H100 80GB per run.
@@ -62,7 +62,7 @@ Status: OK, or **FIXED (Fn)**. FIXED means the item was DIFFERS in pass 1 and co
 | 3.5 LR schedule | warmup 0→5e-4 over 4000 steps, cosine to 0 at 500k; one scheduler step per optimizer step incl. skipped | `LinearWarmupCosineDecayLR` (`optim.py:48-57`), `total_steps="${...train.num_iterations}"`, warmup 4000 (`configs/train_hycoclip_vit_l.py:78-80`). `scheduler.step()` runs every iteration, after the 6.2 block, including steps the scaler skips (`scripts/train.py:189`). The LR at steps 1, 2, 4000, 4001, 250000 and 500000 is 0, 1.25e-7, 4.99875e-4, 5e-4, 2.53168e-4 and 5.01e-15, the reference (all 6 configs, unchanged by pass 2). The commands also set `optim.lr_scheduler.total_steps=500000`, so the 50-step smoke run keeps the grid schedule (inspection: total 500000, warmup 4000). | OK | none |
 | 3.6 Grad clipping | none [confirm] | None. The 6.2 snippet calls `clip_grad_norm_` with `max_norm=inf`, which only measures (`scripts/train.py:181-184`). | OK [confirm] | none |
 | 3.7 EMA, label smoothing, LLRD, LR scaling | none | None. | OK | none |
-| 4.1 bf16 autocast, no scaling | `torch.autocast("cuda", dtype=bfloat16)`, switch `train.amp_dtype` | **Switch:** `train.amp_dtype="bfloat16"` (`configs/train_hycoclip_vit_l.py:88`), inherited by all six configs (inspection).<br>**Autocast:** `scripts/train.py:163` uses `torch.autocast("cuda", dtype={"bfloat16": torch.bfloat16, "float16": torch.float16}[amp_dtype], enabled=train.amp)`.<br>**Scaler:** enabled only for float16 (`:133`, `torch.amp.GradScaler("cuda", enabled=train.amp and amp_dtype == "float16")`), with default arguments: init 2^16, growth 2, backoff 0.5, interval 2000. Its `scale`, `unscale_`, `step` and `update` calls stay. `train.amp_dtype=float16` restores the upstream recipe exactly; only the MERU precision run uses it.<br>**Precision of parameters:** no `.half()`, `set_default_dtype` or O2-style mode; GPU checks report no low-precision parameters.<br>**Leftover:** `from torch.cuda import amp` (`:24`) is now unused. It was not in the fix plan, so it stays; importing it emits no warning. | **FIXED (F3)** | code + config |
+| 4.1 bf16 autocast, no scaling | `torch.autocast("cuda", dtype=bfloat16)`, switch `train.amp_dtype` | **Switch:** `train.amp_dtype="bfloat16"` (`configs/train_hycoclip_vit_l.py:88`), inherited by all six configs (inspection).<br>**Autocast:** `scripts/train.py:163` uses `torch.autocast("cuda", dtype={"bfloat16": torch.bfloat16, "float16": torch.float16}[amp_dtype], enabled=train.amp)`.<br>**Scaler:** enabled only for float16 (`:133`, `torch.amp.GradScaler("cuda", enabled=train.amp and amp_dtype == "float16")`), with default arguments: init 2^16, growth 2, backoff 0.5, interval 2000. Its `scale`, `unscale_`, `step` and `update` calls stay. `train.amp_dtype=float16` restores the upstream recipe exactly; only the MERU precision runs use it.<br>**Precision of parameters:** no `.half()`, `set_default_dtype` or O2-style mode; GPU checks report no low-precision parameters.<br>**Leftover:** `from torch.cuda import amp` (`:24`) is now unused. It was not in the fix plan, so it stays; importing it emits no warning. | **FIXED (F3)** | code + config |
 | 4.2 fp32 region | lift, distances, angles, apertures, logits, losses in fp32 | **CLIP:** the logits (`models.py:161-163`) are now computed inside `torch.autocast(self.device.type, dtype=torch.float32)`. `F.normalize` (`:93,128`) is fp32 on CUDA; the pass-1 H100 checks show no violation there. Those checks, before F4, found 8 bf16 geometric tensors, all caused by the bf16 logit matmul (see "GPU dtype checks" below). They include `_log_softmax` in bf16 inside `F.cross_entropy`: in torch 2.14.1 autocast does not upcast `cross_entropy`, contrary to the rule in checklist 4.2. With fp32 logits the loss is fp32 as well.<br>**MERU/HyCoCLIP:** the exp map runs in fp32 autocast (`models.py:247-248,265-266`), as do distances, angles, apertures, logits and losses (`:304-335`; `:413-471`). H100 checks PASS.<br>**Still bf16 before the region:** the projection outputs (`:90,125`) and the alpha scaling (`:246,264`). | **FIXED (F4)** CLIP / OK MERU, HyCoCLIP | code, CLIP |
 | 4.3 TF32 off | matmul TF32 off | No `allow_tf32`, `set_float32_matmul_precision` or `fp32_precision` call in the repo, the launch command or timm. The H100 checks report, before and after the forward: `matmul.allow_tf32=False`, `float32_matmul_precision="highest"`, `matmul.fp32_precision="none"`. `cudnn.allow_tf32=True` is the PyTorch default and affects fp32 convolutions only. | OK | none |
 | 4.4 Gathered negatives | autograd all-gather, rows vs all 768 columns | `torch.distributed.nn.all_gather` (`utils/distributed.py:22,144-158`). Targets are offset by rank (`models.py:148-153,169-171; 295-300,313-315; 403-408,424-426`). HyCoCLIP's box rows are contrasted against the gathered columns (`:417-418`). | OK | none |
@@ -216,7 +216,7 @@ BASE=/system/user/publicwork/fallmann/busemannclip/baselines
 export PYTHONPATH=$BASE/hycoclip      # hycoclip is not pip-installed in hvlm
 unset TIMM_USE_NAFLEXVIT              # 2.1: otherwise timm 1.0.31 builds NaFlexVit
 export CUDA_VISIBLE_DEVICES=0,1,2,3   # the 4 H100s of one run
-RUNS=$BASE/../runs/hycoclip           # adapt; one directory per run below it; 11 checkpoints per run (10 + final) ≈ 0.17 TB in total
+RUNS=$BASE/../runs/hycoclip           # adapt; one directory per run below it; 11 checkpoints per run (10 + final) ≈ 0.19 TB in total
 ```
 
 `BASE` is taken from the `repo` field of the pass-1 check JSONs. The launcher captures provenance (6.4) around each command. `--resume` and every other `--flag` must come **before** the first `key=value` override, because the overrides are a catch-all positional argument (`scripts/train.py:73-75`).
@@ -387,16 +387,31 @@ python scripts/train.py --config configs/train_hycoclip_vit_b.py --num-gpus 4 \
   train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
 ```
 
-### 4. MERU fp16 precision run (ViT-S, seed 0; compared with `meru_vits_s0_bf16`)
+### 4. MERU fp16 precision runs (ViT-S, seeds 0, 1, 2; 3 runs)
 
-Identical to the MERU ViT-S seed-0 grid command except `train.amp_dtype=float16` and the output directory:
+Each is identical to the MERU ViT-S grid command of the same seed except `train.amp_dtype=float16` and the output directory, and is compared with that run: `meru_vits_s<s>_fp16` against `meru_vits_s<s>_bf16`.
 
 ```bash
 cd $BASE/hycoclip
+
 python scripts/train.py --config configs/train_meru_vit_s.py --num-gpus 4 \
   --output-dir $RUNS/meru_vits_s0_fp16 --checkpoint-period 50000 --log-period 100 \
   'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
   train.seed=0 train.amp=True train.amp_dtype=float16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
+
+python scripts/train.py --config configs/train_meru_vit_s.py --num-gpus 4 \
+  --output-dir $RUNS/meru_vits_s1_fp16 --checkpoint-period 50000 --log-period 100 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  train.seed=1 train.amp=True train.amp_dtype=float16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
+
+python scripts/train.py --config configs/train_meru_vit_s.py --num-gpus 4 \
+  --output-dir $RUNS/meru_vits_s2_fp16 --checkpoint-period 50000 --log-period 100 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  train.seed=2 train.amp=True train.amp_dtype=float16 train.ddp_fp16_compression=False \
   train.total_batch_size=768 train.num_workers=4 \
   train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
 ```
@@ -419,7 +434,7 @@ python scripts/train.py --config configs/train_hycoclip_vit_s.py --num-gpus 4 \
 - **Checkpoint:** `--resume` reads `last_checkpoint.txt` in the output directory and loads that checkpoint (the latest multiple of 50,000). It restores model, optimizer, scheduler, scaler and iteration, and training continues at the next iteration.
 - **Config:** the config comes from `--config` + overrides, not from the saved `config.yaml`, which is overwritten with the same content. Changing any override on resume changes the run.
 - **No checkpoint yet:** before step 50,000 there is no `last_checkpoint.txt`, and `--resume` silently starts from step 0.
-- **Not restored:** the data stream and all RNGs restart from the seed (6.1), and `amp_skipped_total` restarts at 0. The launcher records every resume and, for the fp16 run, adds up `amp_skipped_total` across segments.
+- **Not restored:** the data stream and all RNGs restart from the seed (6.1), and `amp_skipped_total` restarts at 0. The launcher records every resume and, for the fp16 runs, adds up `amp_skipped_total` across segments.
 - **Logs:** the `log-rank*.txt` files are appended to, and TensorBoard starts a new event file in the same directory.
 - **Non-finite gradient in a bf16 run (6.2):** the run stops with a `RuntimeError` from `clip_grad_norm_`. Resume once from the last checkpoint. If it stops again, report the run as diverged.
 
@@ -577,10 +592,108 @@ python scripts/train.py --config configs/train_meru_vit_b.py --num-gpus 4 \
   train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
 ```
 
+### 7. ARGENT (added 2026-12-27)
+
+ARGENT ([arXiv 2603.23311](https://arxiv.org/abs/2603.23311)) has no public code; its project page still says "Code (soon)". `hycoclip/models.py:560` (`class ARGENT(HyCoCLIP)`) is our implementation. It is checked against the one Byrman et al. wrote for [arXiv 2611.13384](https://arxiv.org/abs/2611.13384) ([`gvlm/models.py`](https://github.com/fbyrman/hyperbolic-vlms) at `2b50ab0`, CC BY-NC 4.0 like this repo). Existing classes, configs and `scripts/train.py` are unchanged; the train loop's `isinstance(..., HyCoCLIP)` dispatch covers the subclass.
+
+**Loss.** `L = L_cont + 0.1 · (sum of four L_AdaEnt terms) + 0.1 · L_Reg`. `L_cont` and the four parent → child relations are HyCoCLIP's.
+
+| detail | value | source |
+|---|---|---|
+| contrastive loss, pairs, box sampling, encoders | HyCoCLIP's | paper: built on the HyCoCLIP codebase |
+| `L_AdaEnt = Huber(h · φ, β)`; `h = 1` inter-modal, `1 − exp(−d_L)` intra-modal | as stated | paper, Eqs. 7 and 8 |
+| `L_Reg = ‖x_space‖² − log‖x_space‖` | as stated | paper, Sec. 4 |
+| γ₁ = γ₂ = 0.1 | `entail_weight=0.2` (× 0.5 in the code, as in HyCoCLIP), `reg_weight=0.1` | paper, Sec. 6; the per-term reading of γ₁ is Byrman et al.'s |
+| curvature clamp [0.1, 1.0] | `log(curv_init)` as the upper bound | paper, App. C. Method part: differs from checklist 2.5 ([0.1, 10]) |
+| **β = π/4** | `huber_beta` | **inferred.** The text never gives the training value. The legend of Fig. 3b says β = π/4, but the curves of Fig. 3c end at 2.64 (h = 1) and 1.07 (h = 0.5), which is β = 1 (β = π/4 would give 2.16 and 0.93). Byrman et al. use π/4. The two agree for h·φ < π/4; above 1 rad, β = 1 pulls 27 % harder |
+| `L_Reg` averaged over all four views | mean | inferred (Byrman et al.) |
+| gradient flows through `h` | not detached | inferred (Byrman et al.) |
+| acosh clamp `1 + 1e-4` in the `d_L` of `h` | `intra_dist_eps` | Byrman et al.'s choice, not in either paper. `h` cannot fall below 0.044 at c = 0.1 |
+
+**Protocol.**
+
+| | ARGENT paper | Byrman et al. | here (checklist grid) |
+|---|---|---|---|
+| data | GRIT, 20.5M pairs | CC3M with GLIGEN boxes, 3,016,640 pairs | our GRIT snapshot |
+| steps × batch | 500k × 768 | 100k × 512 | 500k × 768 |
+| precision | not stated | fp16 autocast + GradScaler, losses in fp32 | bf16, losses in fp32 |
+| optimizer | AdamW 5e-4, wd 0.2, 4,000 warmup, cosine | same, betas (0.9, 0.98) | same |
+
+- Byrman et al.'s Appendix A says weight decay is off for gains and biases. Their code has MERU's `gain_bias_decay or weight_decay` (`gvlm/optim.py:91`), so it is 0.2 in effect, as here (3.3).
+- Their GradScaler skips a step with non-finite gradients. Our bf16 recipe stops the run instead (6.2).
+
+**CPU checks (2026-12-27; torch 2.14.1, timm 1.0.31, fp32).** The fp32 autocast region is a no-op on CPU, so section 1's dtype pre-flight on the GPU is still needed.
+
+| # | check | result |
+|---|---|---|
+| 1 | Same weights and batch in `gvlm`'s `ARGENT` and ours; ViT-S and ViT-B; at init, at c = 0.1, and with c above the clamp | **PASS.** The loss and all nine logged values are identical. Gradients: ViT-S bitwise identical, ViT-B max \|diff\| 4.7e-8 (max \|g\| 0.5) |
+| 2 | 2 gloo ranks (DDP, static graph) against 1 process on the gathered batch | **PASS.** Loss terms ≤ 2.4e-7, gradients ≤ 3.5e-7 |
+| 3 | Finite gradients for identical and near-identical pairs, and for φ → 0 (11,520 pairs each, c = 1 and 0.1) | **PASS.** No non-finite gradient |
+| 4 | Parameter groups | The four scalars at wd 0; `dataset`, `optim`, `train` equal HyCoCLIP's |
+| 5 | `scripts/train.py`, 60 steps at batch 16 on synthetic GRIT-format shards, then `--resume` | **PASS.** Contrastive loss 2.80 → 1.29 and entailment 2.27 → 0.65 by step 60; no non-finite gradient; resumes at step 61 |
+| 6 | `hvlm_eval`: strict load of that run; strict load of a `gvlm` ARGENT state dict; adapter parity | **PASS** |
+| 7 | `dtype_checker.py` on CPU | Adapter runs; one seed site, `lorentz.py:101` ×4 (4 lifts, as HyCoCLIP). The CPU verdict means nothing (checklist, instruction 4) |
+
+**Third-party checkpoints.** Hugging Face `freek23/gvlm-checkpoints` has `argent_vit_s/model.pth` and `argent_vit_b/model.pth` (CC3M, 100k steps). Their keys match this class, so `hvlm_eval` can score them with `configs/train_argent_vit_{s,b}.py`. Reference values from their Tables 3 and 4: ImageNet 18.1 / 19.6; COCO text → image R@5 30.1 / 32.5. This tests the evaluation path before any training.
+
+**dtype pre-flight and smoke run** (after the shell setup at the top of the commands):
+
+```bash
+cd $BASE && mkdir -p checks/hycoclip/preflight
+python dtype_checker.py --repo hycoclip --config configs/train_argent_vit_s.py --autocast-dtype bfloat16 --json checks/hycoclip/preflight/argent_vits_bf16.json
+python dtype_checker.py --repo hycoclip --config configs/train_argent_vit_b.py --autocast-dtype bfloat16 --json checks/hycoclip/preflight/argent_vitb_bf16.json
+
+cd $BASE/hycoclip
+python scripts/train.py --config configs/train_argent_vit_s.py --num-gpus 4 \
+  --output-dir $RUNS/smoke/argent_vits_s0_bf16 --checkpoint-period 50000 --log-period 1 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  train.seed=0 train.amp=True train.amp_dtype=bfloat16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=50 optim.lr_scheduler.total_steps=500000
+```
+
+Check: both dtype checks PASS with the seed site at ×4. In the smoke run, `contrastive_loss` starts a little above ln 768 ≈ 6.64, the log line has `reg_loss` and the four entailment terms, `curv` never exceeds 1, `grad_norm` is finite. Step time and memory should be close to HyCoCLIP's.
+
+**Runs** (same grid as section 3). Resume as in section 5.
+
+```bash
+cd $BASE/hycoclip
+
+python scripts/train.py --config configs/train_argent_vit_s.py --num-gpus 4 \
+  --output-dir $RUNS/argent_vits_s0_bf16 --checkpoint-period 50000 --log-period 100 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  train.seed=0 train.amp=True train.amp_dtype=bfloat16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
+
+python scripts/train.py --config configs/train_argent_vit_s.py --num-gpus 4 \
+  --output-dir $RUNS/argent_vits_s1_bf16 --checkpoint-period 50000 --log-period 100 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  train.seed=1 train.amp=True train.amp_dtype=bfloat16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
+
+python scripts/train.py --config configs/train_argent_vit_s.py --num-gpus 4 \
+  --output-dir $RUNS/argent_vits_s2_bf16 --checkpoint-period 50000 --log-period 100 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  train.seed=2 train.amp=True train.amp_dtype=bfloat16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
+
+python scripts/train.py --config configs/train_argent_vit_b.py --num-gpus 4 \
+  --output-dir $RUNS/argent_vitb_s0_bf16 --checkpoint-period 50000 --log-period 100 \
+  'dataset.tarfiles=[/local00/bioinf/fallmann/grit-processed-031226/coyo_*/*.tar]' \
+  train.seed=0 train.amp=True train.amp_dtype=bfloat16 train.ddp_fp16_compression=False \
+  train.total_batch_size=768 train.num_workers=4 \
+  train.num_iterations=500000 optim.lr_scheduler.total_steps=500000
+```
+
+β sensitivity, if wanted: add `model.huber_beta=1.0` after `dataset.tarfiles` and use another output directory.
+
 ## Notes after pass 2 (no open questions block the launch)
 
 1. **Checklist 4.2 reading rule.** On the H100 with torch 2.14.1, `F.cross_entropy` on bf16 logits runs `log_softmax` in bf16, so autocast does not upcast it. The rule lists `cross_entropy` among the ops that autocast upcasts anyway. Here F4 covers it. For the other repos, an audit should treat `cross_entropy` outside an fp32 region as bf16.
 2. **Unused import.** `scripts/train.py:24` (`from torch.cuda import amp`) is unused after F3. It was not in the fix plan, so it stays. Removing it is optional and changes nothing.
-3. **Disk.** With `--checkpoint-period 50000` every run keeps 10 checkpoints plus `checkpoint_final.pth` (a copy of step 500k without the step number): about 11 GB per ViT-S run and 20 GB per ViT-B run, about 0.17 TB for the 13 runs. Deleting `checkpoint_final.pth` after a run saves one checkpoint per run.
+3. **Disk.** With `--checkpoint-period 50000` every run keeps 10 checkpoints plus `checkpoint_final.pth` (a copy of step 500k without the step number): about 11 GB per ViT-S run and 20 GB per ViT-B run, about 0.19 TB for the 15 runs (12 grid + 3 fp16). Deleting `checkpoint_final.pth` after a run saves one checkpoint per run.
 4. **Process-group port.** `scripts/train.py` ignores `--dist-url` and draws a random TCP port from 2000–19999 (`:67,242`). One run at a time on the 4-GPU server is unaffected.
 5. **Released HyCoCLIP checkpoint.** The `pixel_mean` command above would show which normalisation the published HyCoCLIP numbers were trained with. That is relevant if the paper's numbers are compared with ours.
