@@ -434,6 +434,8 @@ class HyCoCLIP(MERU):
         use_boxes: bool = True,
         pixel_mean: tuple[float, float, float] = (0.485, 0.456, 0.406),
         pixel_std: tuple[float, float, float] = (0.229, 0.224, 0.225),
+        eta_inter: float = 0.7,
+        eta_intra: float = 1.2,
     ):
         """
         Un-documented args are same as `MERU`.
@@ -442,6 +444,7 @@ class HyCoCLIP(MERU):
             use_boxes: Whether to use box images and texts for training.
         """
         super().__init__(visual, textual, embed_dim, curv_init, learn_curv, entail_weight, use_boxes=use_boxes, pixel_mean=pixel_mean, pixel_std=pixel_std)
+        self.eta_inter, self.eta_intra = eta_inter, eta_intra  # aperture scales
         assert use_boxes, "HyCoCLIP requires box images and texts to function."
 
     def forward(
@@ -523,8 +526,8 @@ class HyCoCLIP(MERU):
             _box_text_aperture = L.half_aperture(box_text_feats, _curv)
 
             # Hyperparameters for apertures
-            _global_aperture_thresh = 0.7   # inter-modal
-            _local_aperture_thresh = 1.2    # intra-modal
+            _global_aperture_thresh = self.eta_inter   # inter-modal
+            _local_aperture_thresh = self.eta_intra    # intra-modal
 
             text_image_entailment_loss = torch.clamp(_angle - _global_aperture_thresh * _aperture, min=0).mean()
             box_text_image_entailment_loss = torch.clamp(_box_angle - _global_aperture_thresh * _box_aperture, min=0).mean()
